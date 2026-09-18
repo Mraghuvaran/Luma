@@ -322,28 +322,28 @@ class ExampleRobolectricTest {
       messages = listOf(
         com.example.service.GeminiChatMessage(
           role = "user",
-          content = "How should I structure my personal OS memory layer?"
+          text = "How should I structure my personal OS memory layer?"
         )
       ),
       model = GeminiService.MODEL_PRO,
-      systemRole = com.example.service.GeminiChatRole.STRATEGIST
+      systemInstruction = "You are an executive life strategist."
     )
-    assertNotNull(proResponse)
-    assert(proResponse.isNotBlank())
+    assertNotNull(proResponse.getOrNull())
+    assert(proResponse.getOrNull()!!.isNotBlank())
 
     // Test Flash Lite model with Architect persona
     val liteResponse = service.sendChatMessage(
       messages = listOf(
         com.example.service.GeminiChatMessage(
           role = "user",
-          content = "What is the fastest key-value storage pattern?"
+          text = "What is the fastest key-value storage pattern?"
         )
       ),
       model = GeminiService.MODEL_FLASH_LITE,
-      systemRole = com.example.service.GeminiChatRole.ARCHITECT
+      systemInstruction = "You are a systems architect."
     )
-    assertNotNull(liteResponse)
-    assert(liteResponse.isNotBlank())
+    assertNotNull(liteResponse.getOrNull())
+    assert(liteResponse.getOrNull()!!.isNotBlank())
   }
 
   @Test
@@ -351,13 +351,13 @@ class ExampleRobolectricTest {
     val service = GeminiService()
 
     // Test transcription with dummy audio data
-    val dummyAudioBase64 = "UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA="
+    val dummyAudio = "dummy audio".toByteArray()
     val transcription = service.transcribeAudio(
-      audioBase64 = dummyAudioBase64,
+      audioBytes = dummyAudio,
       mimeType = "audio/mp4"
     )
-    assertNotNull(transcription)
-    assert(transcription.isNotBlank())
+    assertNotNull(transcription.text)
+    assert(transcription.text.isNotBlank())
   }
 
   @Test
@@ -365,13 +365,16 @@ class ExampleRobolectricTest {
     val service = GeminiService()
 
     val liveResponse = service.sendLiveVoiceTurn(
-      userInput = "I just wrapped up four hours of deep work and want to take a break.",
-      contextHistory = listOf(
-        "User previously logged intense coding blocks."
+      userSpeechText = "I just wrapped up four hours of deep work and want to take a break.",
+      history = listOf(
+        com.example.service.GeminiChatMessage(
+          role = "user",
+          text = "User previously logged intense coding blocks."
+        )
       )
     )
-    assertNotNull(liveResponse)
-    assert(liveResponse.isNotBlank())
+    assertNotNull(liveResponse.responseText)
+    assert(liveResponse.responseText.isNotBlank())
   }
 }
 
