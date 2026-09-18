@@ -77,6 +77,7 @@ fun MirrorScreen(
     onOpenSovereignVault: () -> Unit = {},
     onOpenAddChapter: () -> Unit = {},
     onOpenIntegrationsHub: () -> Unit = {},
+    onInspectChapter: ((LifeChapterEntity) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val mirror = uiState.mirrorSummary
@@ -282,7 +283,10 @@ fun MirrorScreen(
         }
 
         items(uiState.chapters, key = { it.id }) { chapter ->
-            ChapterCard(chapter = chapter)
+            ChapterCard(
+                chapter = chapter,
+                onClick = { onInspectChapter?.invoke(chapter) }
+            )
         }
 
         // 4. Connected Sources & Sovereign Data Governance
@@ -322,14 +326,14 @@ fun MirrorScreen(
                                 imageVector = Icons.Default.Hub,
                                 contentDescription = null,
                                 tint = LumaCyan,
-                                modifier = Modifier.size(13.dp)
+                                modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Integrations Hub",
+                                text = "Hub",
                                 color = LumaCyan,
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }
@@ -486,11 +490,20 @@ private fun DomainTile(domain: String, value: String, accent: Color, modifier: M
 }
 
 @Composable
-private fun ChapterCard(chapter: LifeChapterEntity) {
+private fun ChapterCard(
+    chapter: LifeChapterEntity,
+    onClick: (() -> Unit)? = null
+) {
     val isCurrent = chapter.endDate == null
     val dateFormat = java.text.SimpleDateFormat("MMM yyyy", java.util.Locale.getDefault())
     val startStr = dateFormat.format(java.util.Date(chapter.startDate))
     val endStr = chapter.endDate?.let { dateFormat.format(java.util.Date(it)) } ?: "Present"
+
+    val clickMod = if (onClick != null) {
+        Modifier.clickable(onClick = onClick)
+    } else {
+        Modifier
+    }
 
     Box(
         modifier = Modifier
@@ -502,6 +515,7 @@ private fun ChapterCard(chapter: LifeChapterEntity) {
                 if (isCurrent) LumaAmber.copy(alpha = 0.4f) else LumaBorderSubtle,
                 RoundedCornerShape(18.dp)
             )
+            .then(clickMod)
             .padding(16.dp)
     ) {
         Column {

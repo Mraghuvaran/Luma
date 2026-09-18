@@ -69,6 +69,7 @@ import java.util.Locale
 fun TimeScreen(
     uiState: LumaUiState,
     onOpenSourceSettings: () -> Unit,
+    onInspectActivity: ((TimeActivityEntity) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val totalMinutes = uiState.activities.sumOf { it.durationMinutes }
@@ -164,21 +165,21 @@ fun TimeScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                TimeStatBlock(
+                TimeMetricPill(
                     label = "Deep Focus",
                     hours = String.format(Locale.getDefault(), "%.1fh", focusMinutes / 60f),
                     color = LumaCyan,
                     modifier = Modifier.weight(1f)
                 )
 
-                TimeStatBlock(
+                TimeMetricPill(
                     label = "Meetings",
                     hours = String.format(Locale.getDefault(), "%.1fh", meetingMinutes / 60f),
                     color = LumaAmber,
                     modifier = Modifier.weight(1f)
                 )
 
-                TimeStatBlock(
+                TimeMetricPill(
                     label = "Movement",
                     hours = String.format(Locale.getDefault(), "%.1fh", workoutMinutes / 60f),
                     color = LumaMint,
@@ -273,20 +274,28 @@ fun TimeScreen(
         }
 
         items(uiState.activities, key = { it.id }) { activity ->
-            ActivityStreamItem(activity = activity)
+            ActivityStreamItem(
+                activity = activity,
+                onClick = { onInspectActivity?.invoke(activity) }
+            )
         }
     }
     }
 }
 
 @Composable
-private fun TimeStatBlock(label: String, hours: String, color: Color, modifier: Modifier = Modifier) {
+private fun TimeMetricPill(
+    label: String,
+    hours: String,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(LumaSurface)
-            .border(1.dp, LumaBorderSubtle, RoundedCornerShape(16.dp))
-            .padding(14.dp)
+            .border(1.dp, LumaBorderSubtle, RoundedCornerShape(14.dp))
+            .padding(12.dp)
     ) {
         Column {
             Text(
@@ -312,7 +321,10 @@ private fun TimeStatBlock(label: String, hours: String, color: Color, modifier: 
 }
 
 @Composable
-private fun ActivityStreamItem(activity: TimeActivityEntity) {
+private fun ActivityStreamItem(
+    activity: TimeActivityEntity,
+    onClick: (() -> Unit)? = null
+) {
     val dateFormat = SimpleDateFormat("h:mm a · EEE", Locale.getDefault())
     val formattedTime = dateFormat.format(Date(activity.timestamp))
 
@@ -324,12 +336,19 @@ private fun ActivityStreamItem(activity: TimeActivityEntity) {
         else -> LumaCoral
     }
 
+    val clickMod = if (onClick != null) {
+        Modifier.clickable(onClick = onClick)
+    } else {
+        Modifier
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(LumaSurface)
             .border(1.dp, LumaBorderSubtle, RoundedCornerShape(16.dp))
+            .then(clickMod)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

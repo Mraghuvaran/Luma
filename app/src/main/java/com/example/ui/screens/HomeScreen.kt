@@ -24,8 +24,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -47,9 +47,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.LumaDao
-import com.example.data.model.PatternInsightEntity
+import com.example.data.model.*
 import com.example.service.InputCategory
-import com.example.ui.components.AgentQuerySection
 import com.example.ui.components.EditorialHairline
 import com.example.ui.components.EditorialLedgerRow
 import com.example.ui.components.EditorialNaturalLanguageBar
@@ -101,7 +100,9 @@ fun HomeScreen(
     dao: LumaDao? = null,
     onFileNaturalLanguageInput: ((String, (Boolean, InputCategory, String) -> Unit) -> Unit)? = null,
     onPredictCategory: ((String) -> InputCategory)? = null,
-    onOpenGeminiStudio: ((Int) -> Unit)? = null
+    onOpenAgentChat: (() -> Unit)? = null,
+    onInspectExpense: ((ExpenseEntity) -> Unit)? = null,
+    onInspectThought: ((ThoughtEntity) -> Unit)? = null
 ) {
     val adaptiveScale = LocalLumaAdaptiveScale.current
     val haptics = rememberLumaHaptics()
@@ -180,62 +181,60 @@ fun HomeScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = "Luma Monograph",
                                 style = TextStyle(
                                     fontFamily = EditorialSerifFontFamily,
-                                    fontSize = adaptiveScale.typography.displayHero,
+                                    fontSize = 22.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = LumaTextPrimary
                                 ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                maxLines = 1
                             )
                             Text(
-                                text = "Good $greeting · Sovereign OS",
+                                text = "Good $greeting · ${currencyFormat.format(uiState.weekExpenses)} this week",
                                 style = TextStyle(
                                     fontFamily = EditorialSansFontFamily,
-                                    fontSize = adaptiveScale.typography.bodyRegular,
+                                    fontSize = 12.sp,
                                     color = LumaTextSecondary
                                 ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                maxLines = 1
                             )
                         }
 
-                    Spacer(modifier = Modifier.width(10.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        // Gemini Intelligence Studio Pill
+                        // Autonomous Agent Pop-up Pill
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(LumaCyan.copy(alpha = 0.15f))
+                                .background(LumaCyan.copy(alpha = 0.18f))
                                 .border(1.dp, LumaCyan.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
                                 .clickable(
                                     role = Role.Button,
                                     onClick = {
-                                        haptics.tick()
-                                        onOpenGeminiStudio?.invoke(0)
+                                        haptics.confirm()
+                                        onOpenAgentChat?.invoke()
                                     }
                                 )
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
-                                .testTag("home_open_gemini_studio_pill"),
+                                .padding(horizontal = 7.dp, vertical = 5.dp)
+                                .testTag("home_open_agent_button"),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Default.AutoAwesome,
-                                contentDescription = "Gemini Studio",
+                                imageVector = Icons.Default.SmartToy,
+                                contentDescription = "AI Agent",
                                 tint = LumaCyan,
-                                modifier = Modifier.size(12.dp)
+                                modifier = Modifier.size(13.dp)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
                             Text(
-                                text = "Gemini Studio",
+                                text = "Agent",
                                 style = TextStyle(
                                     fontFamily = EditorialMonoFontFamily,
                                     fontSize = 10.sp,
@@ -259,16 +258,16 @@ fun HomeScreen(
                                         onNavigateToMirror()
                                     }
                                 )
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                                .padding(horizontal = 7.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Shield,
                                 contentDescription = "On-device security",
-                                tint = LumaMint,
+                                tint = LumaTextSecondary,
                                 modifier = Modifier.size(12.dp)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
                             Text(
                                 text = "Vault",
                                 style = TextStyle(
@@ -351,15 +350,6 @@ fun HomeScreen(
             }
         }
 
-        // 3. Autonomous ADK Agent Interactive Section
-        if (dao != null) {
-            item {
-                AgentQuerySection(
-                    dao = dao,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
 
         // 4. Section 01: Daily Synthesis (from Room DailyPatternEntity)
         item {
@@ -549,7 +539,8 @@ fun HomeScreen(
                 title = exp.contextNote.ifBlank { exp.category },
                 subtitle = exp.connectedSource,
                 timestamp = exp.timestamp,
-                category = exp.category
+                category = exp.category,
+                onClick = { onInspectExpense?.invoke(exp) }
             )
         }
 
@@ -564,7 +555,10 @@ fun HomeScreen(
             }
 
             items(uiState.thoughts.take(2), key = { "thought_${it.id}" }) { tht ->
-                EditorialThoughtItem(thought = tht)
+                EditorialThoughtItem(
+                    thought = tht,
+                    onClick = { onInspectThought?.invoke(tht) }
+                )
             }
         }
     }

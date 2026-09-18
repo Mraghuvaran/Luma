@@ -68,7 +68,8 @@ val LocalLumaAdaptiveScale: ProvidableCompositionLocal<LumaAdaptiveScale> = stat
             cardContentPadding = 16.dp,
             itemSpacing = 12.dp,
             statGap = 8.dp,
-            bottomDockClearance = 140.dp,
+            // Dock body ~68dp + nav bar inset (~24dp) + ~20dp breathing room.
+            bottomDockClearance = 112.dp,
             maxContentWidth = 680.dp,
             isLongFormDevice = false
         ),
@@ -128,7 +129,7 @@ fun rememberLumaAdaptiveScale(windowSizeClass: WindowSizeClass? = null): LumaAda
             cardContentPadding = 20.dp,
             itemSpacing = 16.dp,
             statGap = 16.dp,
-            bottomDockClearance = 150.dp,
+            bottomDockClearance = 120.dp,
             maxContentWidth = 720.dp,
             isLongFormDevice = false
         )
@@ -138,7 +139,7 @@ fun rememberLumaAdaptiveScale(windowSizeClass: WindowSizeClass? = null): LumaAda
             cardContentPadding = 18.dp,
             itemSpacing = 14.dp,
             statGap = 10.dp,
-            bottomDockClearance = 140.dp,
+            bottomDockClearance = 116.dp,
             maxContentWidth = 640.dp,
             isLongFormDevice = true
         )
@@ -148,7 +149,7 @@ fun rememberLumaAdaptiveScale(windowSizeClass: WindowSizeClass? = null): LumaAda
             cardContentPadding = 16.dp,
             itemSpacing = 12.dp,
             statGap = 8.dp,
-            bottomDockClearance = 130.dp,
+            bottomDockClearance = 112.dp,
             maxContentWidth = 600.dp,
             isLongFormDevice = false
         )

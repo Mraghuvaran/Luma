@@ -82,6 +82,8 @@ fun MoneyScreen(
     onOpenAddExpense: () -> Unit,
     onContributeGoal: (Long, Double) -> Unit,
     onOpenIntegrationsHub: () -> Unit = {},
+    onInspectExpense: ((ExpenseEntity) -> Unit)? = null,
+    onInspectGoal: ((GoalEntity) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var selectedCategoryFilter by remember { mutableStateOf("All") }
@@ -279,7 +281,8 @@ fun MoneyScreen(
         items(uiState.goals, key = { it.id }) { goal ->
             GoalMilestoneCard(
                 goal = goal,
-                onContribute = { onContributeGoal(goal.id, 1000.0) }
+                onContribute = { onContributeGoal(goal.id, 1000.0) },
+                onCardClick = { onInspectGoal?.invoke(goal) }
             )
         }
 
@@ -330,7 +333,10 @@ fun MoneyScreen(
 
         // Transactions list
         items(filteredExpenses, key = { it.id }) { expense ->
-            TransactionRow(expense = expense)
+            TransactionRow(
+                expense = expense,
+                onClick = { onInspectExpense?.invoke(expense) }
+            )
         }
     }
     }
@@ -442,9 +448,16 @@ private fun CategoryProgressRow(
 @Composable
 private fun GoalMilestoneCard(
     goal: GoalEntity,
-    onContribute: () -> Unit
+    onContribute: () -> Unit,
+    onCardClick: (() -> Unit)? = null
 ) {
     val progressRatio = (goal.currentAmount / goal.targetAmount).toFloat().coerceIn(0f, 1f)
+
+    val clickMod = if (onCardClick != null) {
+        Modifier.clickable(onClick = onCardClick)
+    } else {
+        Modifier
+    }
 
     Box(
         modifier = Modifier
@@ -452,6 +465,7 @@ private fun GoalMilestoneCard(
             .clip(RoundedCornerShape(18.dp))
             .background(LumaSurface)
             .border(1.dp, LumaBorderSubtle, RoundedCornerShape(18.dp))
+            .then(clickMod)
             .padding(16.dp)
             .testTag("goal_card_${goal.id}")
     ) {
@@ -526,9 +540,18 @@ private fun GoalMilestoneCard(
 }
 
 @Composable
-private fun TransactionRow(expense: ExpenseEntity) {
+private fun TransactionRow(
+    expense: ExpenseEntity,
+    onClick: (() -> Unit)? = null
+) {
     val dateFormat = SimpleDateFormat("MMM d, h:mm a", Locale.getDefault())
     val formattedDate = dateFormat.format(Date(expense.timestamp))
+
+    val clickMod = if (onClick != null) {
+        Modifier.clickable(onClick = onClick)
+    } else {
+        Modifier
+    }
 
     Row(
         modifier = Modifier
@@ -536,6 +559,7 @@ private fun TransactionRow(expense: ExpenseEntity) {
             .clip(RoundedCornerShape(16.dp))
             .background(LumaSurface)
             .border(1.dp, LumaBorderSubtle, RoundedCornerShape(16.dp))
+            .then(clickMod)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

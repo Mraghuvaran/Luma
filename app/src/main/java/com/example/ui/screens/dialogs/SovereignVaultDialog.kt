@@ -28,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -41,6 +42,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.components.LumaButton
@@ -64,7 +66,9 @@ import com.example.ui.viewmodel.LumaUiState
 @Composable
 fun SovereignVaultDialog(
     uiState: LumaUiState,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onClearData: () -> Unit = {},
+    onLoadSampleData: () -> Unit = {}
 ) {
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
@@ -98,9 +102,8 @@ fun SovereignVaultDialog(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = LumaDeepNavy,
-        dragHandle = null,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        containerColor = LumaSurface,
+        dragHandle = null
     ) {
         Column(
             modifier = Modifier
@@ -118,36 +121,33 @@ fun SovereignVaultDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
-                            .background(LumaMint.copy(alpha = 0.2f)),
+                            .background(LumaMint.copy(alpha = 0.15f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.Security,
-                            contentDescription = null,
+                            contentDescription = "Sovereign Vault",
                             tint = LumaMint,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "PHASE 8 — DATA SOVEREIGNTY",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = LumaMint,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.2.sp
-                        )
-                        Text(
-                            text = "Sovereign Vault & Portability",
+                            text = "Sovereign Data Vault",
                             style = MaterialTheme.typography.titleMedium,
                             color = LumaTextPrimary,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Local-first on-device privacy guarantee",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LumaTextMuted
                         )
                     }
                 }
-
                 IconButton(
                     onClick = onDismiss,
                     modifier = Modifier.size(36.dp).testTag("close_sovereign_vault")
@@ -160,51 +160,70 @@ fun SovereignVaultDialog(
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
-            // Storage & Metrics Card
-            Box(
+            // Stats Summary
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(LumaSurface)
-                    .border(1.dp, LumaBorderGlowing.copy(alpha = 0.4f), RoundedCornerShape(20.dp))
-                    .padding(18.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(LumaSurfaceElevated)
+                    .border(1.dp, LumaBorderSubtle, RoundedCornerShape(14.dp))
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly
             ) {
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "ON-DEVICE SQLITE FOOTPRINT",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = LumaCyan,
-                            letterSpacing = 1.sp
-                        )
+                VaultStatItem(label = "Expenses", count = "${uiState.expenses.size}")
+                VaultStatItem(label = "Activities", count = "${uiState.activities.size}")
+                VaultStatItem(label = "Thoughts", count = "${uiState.thoughts.size}")
+                VaultStatItem(label = "Decisions", count = "${uiState.decisions.size}")
+                VaultStatItem(label = "Goals", count = "${uiState.goals.size}")
+            }
 
-                        Text(
-                            text = "$totalRecords Total Records",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = LumaMint
-                        )
-                    }
+            Spacer(modifier = Modifier.height(16.dp))
 
-                    Spacer(modifier = Modifier.height(14.dp))
+            // Data Management / Reset Buttons
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    onClick = {
+                        onClearData()
+                        Toast.makeText(context, "All user data cleared from on-device database", Toast.LENGTH_SHORT).show()
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFF2A1518),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE57373)),
+                    modifier = Modifier.weight(1f).testTag("vault_wipe_data_button")
+                ) {
+                    Text(
+                        text = "🗑️ Wipe Data (Clean App)",
+                        color = Color(0xFFFF8A80),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
+                        textAlign = TextAlign.Center
+                    )
+                }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        VaultStatItem("Expenses", "${uiState.expenses.size}")
-                        VaultStatItem("Time Blocks", "${uiState.activities.size}")
-                        VaultStatItem("Thoughts", "${uiState.thoughts.size}")
-                        VaultStatItem("Decisions", "${uiState.decisions.size}")
-                        VaultStatItem("Chapters", "${uiState.chapters.size}")
-                    }
+                Surface(
+                    onClick = {
+                        onLoadSampleData()
+                        Toast.makeText(context, "Sample authentic demo data loaded", Toast.LENGTH_SHORT).show()
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    color = LumaDeepNavy,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, LumaCyan.copy(alpha = 0.5f)),
+                    modifier = Modifier.weight(1f).testTag("vault_load_sample_button")
+                ) {
+                    Text(
+                        text = "✨ Load Demo Data",
+                        color = LumaCyan,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
 

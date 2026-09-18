@@ -49,17 +49,7 @@ abstract class LumaDatabase : RoomDatabase() {
                     "luma_personal_os.db"
                 )
                 .fallbackToDestructiveMigration()
-                .addCallback(object : Callback() {
-                    override fun onCreate(db: SupportSQLiteDatabase) {
-                        super.onCreate(db)
-                        // Seed initial authentic dataset
-                        CoroutineScope(Dispatchers.IO).launch {
-                            getInstance(context).let { lumaDb ->
-                                InitialDataSeeder.seedInitialData(lumaDb.lumaDao())
-                            }
-                        }
-                    }
-                }).build()
+                .build()
                 INSTANCE = instance
                 instance
             }

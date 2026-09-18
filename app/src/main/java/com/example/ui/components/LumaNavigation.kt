@@ -244,7 +244,7 @@ private fun LensTab(
                     .clip(RoundedCornerShape(10.dp))
                     .background(accentColor.copy(alpha = 0.16f))
                     .border(1.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 7.dp, vertical = 5.dp),
+                    .padding(horizontal = 5.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
@@ -252,20 +252,19 @@ private fun LensTab(
                     imageVector = activeIcon,
                     contentDescription = label,
                     tint = accentColor,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(15.dp)
                 )
                 Spacer(modifier = Modifier.width(3.dp))
                 Text(
                     text = label,
                     style = TextStyle(
                         fontFamily = EditorialSansFontFamily,
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = LumaTextPrimary
                     ),
                     maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = false
                 )
             }
         } else {

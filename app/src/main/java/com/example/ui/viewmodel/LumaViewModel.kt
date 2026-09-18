@@ -1,8 +1,13 @@
 package com.example.ui.viewmodel
 
+import android.Manifest
 import android.app.Application
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.integration.DeviceCalendarReader
+import com.example.data.integration.DeviceSmsReader
 import com.example.data.local.InitialDataSeeder
 import com.example.data.local.LumaDao
 import com.example.data.local.LumaDatabase
@@ -64,18 +69,18 @@ data class LumaUiState(
     val chapters: List<LifeChapterEntity> = emptyList(),
     val latestDailyPattern: DailyPatternEntity? = null,
     val recentDailyPatterns: List<DailyPatternEntity> = emptyList(),
-    val currentBalance: Double = 82450.0,
-    val weekExpenses: Double = 7440.0,
+    val currentBalance: Double = 0.0,
+    val weekExpenses: Double = 0.0,
     val categoryTotalsThisWeek: Map<String, Double> = emptyMap(),
     val rhythmPoints: List<DayRhythmPoint> = emptyList(),
     val mirrorSummary: MirrorSummary = MirrorSummary(
-        moneySpent = 38420.0,
-        timeWorkHours = 126f,
-        workoutsCount = 14,
-        socialEventsCount = 21,
-        learningSessionsCount = 8,
-        projectMentionsCount = 17,
-        mirrorSynthesis = "You spent more on food during your busiest days. You also returned to the same project idea several times."
+        moneySpent = 0.0,
+        timeWorkHours = 0f,
+        workoutsCount = 0,
+        socialEventsCount = 0,
+        learningSessionsCount = 0,
+        projectMentionsCount = 0,
+        mirrorSynthesis = "Your personal mirror is clear and waiting for your first entries."
     )
 )
 
@@ -85,16 +90,29 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = LumaRepository(dao)
 
     init {
-        // Ensure baseline seed exists if first launch
+        // App launches in pristine clean state (no dummy journal data).
+        // Conduit slots are configuration, not data: ensure the five
+        // known integrations exist so the Hub always has honest rows.
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val initialExpenses = dao.getAllExpenses().first()
-                if (initialExpenses.isEmpty()) {
-                    InitialDataSeeder.seedInitialData(dao)
+                if (dao.getAllSources().first().isEmpty()) {
+                    dao.insertAllSources(InitialDataSeeder.defaultConduits())
                 }
             } catch (e: Exception) {
-                // Initial check completed or database loading
+                android.util.Log.w("LumaViewModel", "Conduit seed skipped: ${e.message}")
             }
+        }
+    }
+
+    fun clearAllUserData() {
+        viewModelScope.launch(Dispatchers.IO) {
+            dao.clearAllUserData()
+        }
+    }
+
+    fun loadSampleData() {
+        viewModelScope.launch(Dispatchers.IO) {
+            InitialDataSeeder.seedInitialData(dao)
         }
     }
 
@@ -166,7 +184,7 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
         // Calculate balance
         val totalIncome = expList.filter { it.isIncome }.sumOf { it.amount }
         val totalExpense = expList.filter { !it.isIncome }.sumOf { it.amount }
-        val netBalance = (95000.0 - totalExpense + if (totalIncome > 95000.0) totalIncome - 95000.0 else 0.0).coerceAtLeast(0.0)
+        val netBalance = (totalIncome - totalExpense).coerceAtLeast(0.0)
 
         // Calculate this week's expenses (last 7 days)
         val weekAgo = System.currentTimeMillis() - 7L * 24 * 3600 * 1000
@@ -189,10 +207,13 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
         val learnings = actList.count { it.activityType == "Learning" && it.timestamp >= thirtyDaysAgo }
         val projectMentions = thoughtList.count { it.tags.contains("Project", ignoreCase = true) || it.content.contains("Project", ignoreCase = true) }
 
-        val mirrorSynthesis = if (workMinutes > 4000 && monthExpenses > 15000) {
-            "You spent more on food during your busiest days. You also returned to the same project idea $projectMentions times."
-        } else {
-            "A balanced rhythm across work and personal reflection. Transit spending has leveled down."
+        val mirrorSynthesis = when {
+            expList.isEmpty() && actList.isEmpty() && thoughtList.isEmpty() ->
+                "Welcome to Luma. Your personal operating system is ready for your first entry."
+            workMinutes > 4000 && monthExpenses > 15000 ->
+                "You spent more on food during your busiest days. You also returned to the same project idea $projectMentions times."
+            else ->
+                "A balanced rhythm across work and personal reflection."
         }
 
         LumaUiState(
@@ -206,19 +227,17 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
             chapters = chapList,
             latestDailyPattern = dailyPat,
             recentDailyPatterns = dailyPatList,
-            currentBalance = if (netBalance > 0) netBalance else 82450.0,
-            weekExpenses = if (weekTotal > 0) weekTotal else 7440.0,
-            categoryTotalsThisWeek = categoryTotals.ifEmpty {
-                mapOf("Food" to 2840.0, "Travel" to 1420.0, "Shopping" to 3180.0)
-            },
+            currentBalance = netBalance,
+            weekExpenses = weekTotal,
+            categoryTotalsThisWeek = categoryTotals,
             rhythmPoints = rhythmPoints,
             mirrorSummary = MirrorSummary(
-                moneySpent = if (monthExpenses > 0) monthExpenses else 38420.0,
-                timeWorkHours = (workMinutes / 60f).coerceAtLeast(126f),
-                workoutsCount = workouts.coerceAtLeast(14),
-                socialEventsCount = socials.coerceAtLeast(21),
-                learningSessionsCount = learnings.coerceAtLeast(8),
-                projectMentionsCount = projectMentions.coerceAtLeast(17),
+                moneySpent = monthExpenses,
+                timeWorkHours = workMinutes / 60f,
+                workoutsCount = workouts,
+                socialEventsCount = socials,
+                learningSessionsCount = learnings,
+                projectMentionsCount = projectMentions,
                 mirrorSynthesis = mirrorSynthesis
             )
         )
@@ -313,6 +332,22 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
                     timestamp = System.currentTimeMillis()
                 )
             )
+        }
+    }
+
+    fun addActivity(title: String, activityType: String, durationMinutes: Int, energyLevel: String = "High", connectedSource: String = "Manual") {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.addActivity(
+                TimeActivityEntity(
+                    title = title,
+                    activityType = activityType,
+                    durationMinutes = durationMinutes,
+                    energyLevel = energyLevel,
+                    connectedSource = connectedSource,
+                    timestamp = System.currentTimeMillis()
+                )
+            )
+            runPatternScan()
         }
     }
 
@@ -536,17 +571,115 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // =========================================================================
+    // REAL DEVICE CONDUITS (CalendarContract + Telephony.Sms)
+    // =========================================================================
+
+    private fun hasRuntimePermission(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(getApplication(), permission) == PackageManager.PERMISSION_GRANTED
+
+    /**
+     * Reads the real device calendar (30 days back → 30 days forward) into the
+     * Time lens. Returns the number of newly imported events.
+     * No-op returning 0 when READ_CALENDAR is not granted.
+     */
+    suspend fun syncDeviceCalendar(): Int {
+        if (!hasRuntimePermission(Manifest.permission.READ_CALENDAR)) return 0
+
+        val existingMarkers = dao.getAllActivities().first().map { it.connectedSource }.toSet()
+        val imported = DeviceCalendarReader.read(getApplication<Application>().contentResolver, existingMarkers)
+        if (imported.isNotEmpty()) dao.insertAllActivities(imported)
+
+        sources.value.find { it.sourceId == "calendar" }?.let { src ->
+            repository.updateSource(
+                src.copy(
+                    itemCount = src.itemCount + imported.size,
+                    lastSyncTimestamp = System.currentTimeMillis()
+                )
+            )
+        }
+        return imported.size
+    }
+
+    /**
+     * Reads the real SMS inbox (last 90 days), parses bank alerts through
+     * [SignalIngestionEngine.parseBankSms], and imports only new transactions.
+     * Returns (parsed, imported). No-op 0/0 when READ_SMS is not granted.
+     */
+    suspend fun scanDeviceSms(): Pair<Int, Int> {
+        if (!hasRuntimePermission(Manifest.permission.READ_SMS)) return 0 to 0
+
+        val existingMarkers = dao.getAllExpenses().first().map { it.connectedSource }.toSet()
+        val scan = DeviceSmsReader.read(getApplication<Application>().contentResolver, existingMarkers)
+        if (scan.imported.isNotEmpty()) dao.insertAllExpenses(scan.imported)
+
+        sources.value.find { it.sourceId == "sms_expenses" }?.let { src ->
+            repository.updateSource(
+                src.copy(
+                    itemCount = src.itemCount + scan.imported.size,
+                    lastSyncTimestamp = System.currentTimeMillis()
+                )
+            )
+        }
+        return scan.parsedCount to scan.imported.size
+    }
+
+    /**
+     * UI-facing coroutine wrapper: runs the real device scan when permission is
+     * held and reports the imported count plus an honest summary.
+     */
+    fun scanDeviceSource(sourceId: String, onResult: (Int, String) -> Unit = { _, _ -> }) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val (imported, summary) = when (sourceId) {
+                "calendar" -> if (hasRuntimePermission(Manifest.permission.READ_CALENDAR)) {
+                    val count = syncDeviceCalendar()
+                    count to if (count > 0) {
+                        "$count calendar block${plural(count)} imported into Time."
+                    } else {
+                        "Calendar is already current · nothing new in this window."
+                    }
+                } else {
+                    0 to "Calendar access is off — grant it to read your schedule."
+                }
+
+                "sms_expenses" -> if (hasRuntimePermission(Manifest.permission.READ_SMS)) {
+                    val (parsed, count) = scanDeviceSms()
+                    count to when {
+                        count > 0 -> "$count new transaction${plural(count)} logged · $parsed bank alerts matched."
+                        parsed > 0 -> "No new transactions · $parsed alerts already logged."
+                        else -> "No bank messages found in the last 90 days."
+                    }
+                } else {
+                    0 to "Message access is off — grant it to read bank alerts."
+                }
+
+                else -> 0 to "Nothing to scan for this conduit."
+            }
+            runPatternScan()
+            viewModelScope.launch(Dispatchers.Main) { onResult(imported, summary) }
+        }
+    }
+
+    private fun plural(count: Int): String = if (count == 1) "" else "s"
+
     fun syncAllSources(onComplete: () -> Unit = {}) {
         viewModelScope.launch(Dispatchers.IO) {
-            val now = System.currentTimeMillis()
-            sources.value.forEach { src ->
-                if (src.isConnected) {
-                    repository.updateSource(
-                        src.copy(
-                            lastSyncTimestamp = now,
-                            itemCount = src.itemCount + (1..3).random()
-                        )
-                    )
+            for (src in sources.value) {
+                if (!src.isConnected) continue
+                when (src.sourceId) {
+                    "calendar" -> if (hasRuntimePermission(Manifest.permission.READ_CALENDAR)) {
+                        syncDeviceCalendar()
+                    } else {
+                        markSourceSynced(src)
+                    }
+
+                    "sms_expenses" -> if (hasRuntimePermission(Manifest.permission.READ_SMS)) {
+                        scanDeviceSms()
+                    } else {
+                        markSourceSynced(src)
+                    }
+
+                    else -> markSourceSynced(src)
                 }
             }
             runPatternScan()
@@ -560,18 +693,36 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             val src = sources.value.find { it.sourceId == sourceId }
             if (src != null && src.isConnected) {
-                repository.updateSource(
-                    src.copy(
-                        lastSyncTimestamp = System.currentTimeMillis(),
-                        itemCount = src.itemCount + (1..2).random()
-                    )
-                )
+                when (sourceId) {
+                    "calendar" -> if (hasRuntimePermission(Manifest.permission.READ_CALENDAR)) {
+                        syncDeviceCalendar()
+                    } else {
+                        markSourceSynced(src)
+                    }
+
+                    "sms_expenses" -> if (hasRuntimePermission(Manifest.permission.READ_SMS)) {
+                        scanDeviceSms()
+                    } else {
+                        markSourceSynced(src)
+                    }
+
+                    else -> markSourceSynced(src)
+                }
                 runPatternScan()
             }
             viewModelScope.launch(Dispatchers.Main) {
                 onComplete()
             }
         }
+    }
+
+    /** Marks a conduit synced without inventing activity (Teams/Slack/Notes have no readable OS API). */
+    private suspend fun markSourceSynced(src: ConnectedSourceEntity) {
+        repository.updateSource(
+            src.copy(
+                lastSyncTimestamp = System.currentTimeMillis()
+            )
+        )
     }
 
     fun addChapter(chapter: LifeChapterEntity) {
@@ -592,6 +743,8 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
             val exps = expenses.value
             val acts = activities.value
             val thts = thoughts.value
+            val decs = decisions.value
+            val gls = goals.value
 
             // 1. Check meeting vs food spend correlation
             val meetingDays = acts.filter { it.activityType == "Meeting" && it.durationMinutes >= 90 }
@@ -610,6 +763,47 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
                             optionalAction = "Protect a 45-minute lunch buffer on Tuesdays, or batch weekly meal prep.",
                             domain = "CrossDomain",
                             evidenceSummary = "7 meeting days · 5 food orders · ₹612 avg vs ₹348 avg"
+                        )
+                    )
+                }
+            }
+
+            // 2. Proactive Decision Calibration Reminder
+            val uncalibratedDecisions = decs.filter { !it.isResolved }
+            if (uncalibratedDecisions.isNotEmpty()) {
+                val candidate = uncalibratedDecisions.first()
+                val existing = insights.value.find { it.title.contains("Ready for Calibration", ignoreCase = true) }
+                if (existing == null) {
+                    repository.addInsight(
+                        PatternInsightEntity(
+                            title = "Decision Ready for Calibration: #${candidate.id}",
+                            observation = "Decision \"${candidate.decisionText}\" (${candidate.confidencePercent}% conviction) has outcome horizon pending.",
+                            pattern = "Uncalibrated decision loop pending empirical review.",
+                            interpretation = "Reviewing actual outcomes against initial hypotheses builds calibrated decision forecasting and eliminates hindsight bias.",
+                            optionalAction = "Ask the AI Companion: \"Resolve decision #${candidate.id} outcome: <what happened>\" or open Mirror lens.",
+                            domain = "Mind",
+                            evidenceSummary = "Decision #${candidate.id} · ${candidate.confidencePercent}% confidence · Status: PENDING"
+                        )
+                    )
+                }
+            }
+
+            // 3. Milestone Goal Pacing
+            val activeGoals = gls.filter { !it.isCompleted }
+            if (activeGoals.isNotEmpty()) {
+                val goal = activeGoals.first()
+                val existing = insights.value.find { it.title.contains("Milestone Pacing", ignoreCase = true) }
+                if (existing == null && goal.targetAmount > 0) {
+                    val progressPct = ((goal.currentAmount / goal.targetAmount) * 100).toInt()
+                    repository.addInsight(
+                        PatternInsightEntity(
+                            title = "Milestone Pacing: ${goal.title}",
+                            observation = "Goal of ₹${goal.targetAmount.toInt()} is at ₹${goal.currentAmount.toInt()} ($progressPct% completed).",
+                            pattern = "Capital trajectory active toward milestone target.",
+                            interpretation = "Steady savings cadence maintains progress within targeted runway window.",
+                            optionalAction = "Check your current savings rate in the Money lens.",
+                            domain = "Money",
+                            evidenceSummary = "${goal.title} · ₹${goal.currentAmount.toInt()}/₹${goal.targetAmount.toInt()}"
                         )
                     )
                 }
@@ -674,7 +868,7 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
                                 onComplete(
                                     true,
                                     InputCategory.EXPENSE,
-                                    "Filed Expense: $${String.format(Locale.US, "%.2f", entity.amount)} (${entity.category})"
+                                    "Filed Expense: ₹${String.format(Locale("en", "IN"), "%.2f", entity.amount)} (${entity.category})"
                                 )
                             }
                         }
@@ -769,14 +963,14 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
         listOf(
             GeminiChatMessage(
                 role = "model",
-                text = "Welcome to Luma's Agentic AI Intelligence Studio. I can query, search, add, update, and manage your live records across Money, Time, Mind reflections, Decisions, Chapters, and Goals. Try asking me anything or tell me to log an expense, thought, or decision!",
-                modelUsed = GeminiService.MODEL_FLASH
+                text = "Your records, on call. Expenses, hours, thoughts, decisions — ask across all of it. Records stay on this phone.",
+                modelUsed = GeminiService.MODEL_FLASH_LITE
             )
         )
     )
     val chatMessages: StateFlow<List<GeminiChatMessage>> = _chatMessages.asStateFlow()
 
-    private val _selectedChatModel = MutableStateFlow(GeminiService.MODEL_FLASH)
+    private val _selectedChatModel = MutableStateFlow(GeminiService.MODEL_FLASH_LITE)
     val selectedChatModel: StateFlow<String> = _selectedChatModel.asStateFlow()
 
     private val _selectedRole = MutableStateFlow(availableChatRoles[0])
@@ -845,7 +1039,7 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
         _chatMessages.value = listOf(
             GeminiChatMessage(
                 role = "model",
-                text = "Thread cleared. Conversation history reset for ${selectedRole.value.title}.",
+                text = "Your records, on call. Expenses, hours, thoughts, decisions — ask across all of it. Records stay on this phone.",
                 modelUsed = _selectedChatModel.value
             )
         )

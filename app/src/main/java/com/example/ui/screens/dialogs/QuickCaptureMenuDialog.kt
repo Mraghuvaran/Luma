@@ -23,11 +23,10 @@ import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Flag
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.QueryStats
-import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,14 +49,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.LumaAmber
-import com.example.ui.theme.LumaBorderGlowing
 import com.example.ui.theme.LumaBorderSubtle
 import com.example.ui.theme.LumaCoral
 import com.example.ui.theme.LumaCyan
 import com.example.ui.theme.LumaDeepNavy
 import com.example.ui.theme.LumaMint
 import com.example.ui.theme.LumaSurface
-import com.example.ui.theme.LumaSurfaceElevated
 import com.example.ui.theme.LumaTextMuted
 import com.example.ui.theme.LumaTextPrimary
 import com.example.ui.theme.LumaTextSecondary
@@ -73,12 +70,13 @@ fun QuickCaptureMenuDialog(
     onDismiss: () -> Unit,
     onSelectExpense: () -> Unit,
     onSelectThought: () -> Unit,
+    onSelectActivity: () -> Unit = {},
     onSelectDecision: () -> Unit,
     onSelectChapter: () -> Unit,
     onSelectReport: () -> Unit,
     onSelectVault: () -> Unit,
     onSelectIntegrations: () -> Unit,
-    onSelectGeminiStudio: (Int) -> Unit = {}
+    onSelectAgentChat: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -109,17 +107,13 @@ fun QuickCaptureMenuDialog(
                         style = MaterialTheme.typography.labelSmall,
                         color = LumaCyan,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.1.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        letterSpacing = 1.2.sp
                     )
                     Text(
-                        text = "Quick Action & Lens Tools",
-                        style = MaterialTheme.typography.titleLarge,
+                        text = "Quick Actions & Creation",
+                        style = MaterialTheme.typography.titleMedium,
                         color = LumaTextPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
 
@@ -139,10 +133,24 @@ fun QuickCaptureMenuDialog(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // 6 Grid/List Actions
+            // Grid/List Actions
             QuickActionTile(
-                title = "Log Expense",
-                subtitle = "Signature fast capture (Amount → Category → Note)",
+                title = "Ask the agent",
+                subtitle = "Questions, lookups and changes across all your records",
+                icon = Icons.Default.SmartToy,
+                accent = LumaCyan,
+                onClick = {
+                    onDismiss()
+                    onSelectAgentChat()
+                },
+                tag = "quick_tile_agent"
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            QuickActionTile(
+                title = "Log expense",
+                subtitle = "Amount, category, note — done in seconds",
                 icon = Icons.Default.AccountBalanceWallet,
                 accent = LumaCyan,
                 onClick = {
@@ -155,8 +163,22 @@ fun QuickCaptureMenuDialog(
             Spacer(modifier = Modifier.height(10.dp))
 
             QuickActionTile(
-                title = "Plant Thought",
-                subtitle = "Seed ideas, reflections, and audio memos",
+                title = "Log time",
+                subtitle = "Focus blocks, meetings, workouts",
+                icon = Icons.Default.Schedule,
+                accent = LumaAmber,
+                onClick = {
+                    onDismiss()
+                    onSelectActivity()
+                },
+                tag = "quick_tile_activity"
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            QuickActionTile(
+                title = "Write a thought",
+                subtitle = "Ideas, reflections, memos",
                 icon = Icons.Default.Psychology,
                 accent = LumaViolet,
                 onClick = {
@@ -169,8 +191,8 @@ fun QuickCaptureMenuDialog(
             Spacer(modifier = Modifier.height(10.dp))
 
             QuickActionTile(
-                title = "Record Decision",
-                subtitle = "Bet prediction, confidence calibration, and outcome review",
+                title = "Record a decision",
+                subtitle = "The call, your conviction, and what happened",
                 icon = Icons.Default.QueryStats,
                 accent = LumaCoral,
                 onClick = {
@@ -183,8 +205,8 @@ fun QuickCaptureMenuDialog(
             Spacer(modifier = Modifier.height(10.dp))
 
             QuickActionTile(
-                title = "Begin Life Chapter",
-                subtitle = "Delineate transitions, themes, and life eras",
+                title = "Start a chapter",
+                subtitle = "Mark a new era and what it means",
                 icon = Icons.Default.Flag,
                 accent = LumaAmber,
                 onClick = {
@@ -197,8 +219,8 @@ fun QuickCaptureMenuDialog(
             Spacer(modifier = Modifier.height(10.dp))
 
             QuickActionTile(
-                title = "Autonomous State of Life Report",
-                subtitle = "Executive 30-day cross-domain reflection synthesis",
+                title = "Monthly review",
+                subtitle = "Thirty days across money, time and mind",
                 icon = Icons.Default.AutoAwesome,
                 accent = LumaCyan,
                 onClick = {
@@ -210,52 +232,9 @@ fun QuickCaptureMenuDialog(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Gemini Intelligence Studio Flagship Actions
             QuickActionTile(
-                title = "Gemini Multi-turn Chatbot",
-                subtitle = "Pro, Flash & Flash-Lite models with custom persona roles",
-                icon = Icons.Default.SmartToy,
-                accent = LumaCyan,
-                onClick = {
-                    onDismiss()
-                    onSelectGeminiStudio(0)
-                },
-                tag = "quick_tile_gemini_chat"
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            QuickActionTile(
-                title = "Transcribe Audio (gemini-3.5-transcribe)",
-                subtitle = "Microphone speech transcription into thoughts & expenses",
-                icon = Icons.Default.GraphicEq,
-                accent = LumaMint,
-                onClick = {
-                    onDismiss()
-                    onSelectGeminiStudio(1)
-                },
-                tag = "quick_tile_gemini_transcribe"
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            QuickActionTile(
-                title = "Live Voice Conversation (gemini-3.8-live)",
-                subtitle = "Real-time speech dialogue with Live API and voice response",
-                icon = Icons.Default.RecordVoiceOver,
-                accent = LumaViolet,
-                onClick = {
-                    onDismiss()
-                    onSelectGeminiStudio(2)
-                },
-                tag = "quick_tile_gemini_live"
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            QuickActionTile(
-                title = "Integrations & Data Conduits",
-                subtitle = "Calendars, Teams, Slack, SMS expenses, and Notes app",
+                title = "Connections",
+                subtitle = "Calendar, messages, notes and work apps",
                 icon = Icons.Default.Hub,
                 accent = LumaCyan,
                 onClick = {
@@ -268,8 +247,8 @@ fun QuickCaptureMenuDialog(
             Spacer(modifier = Modifier.height(10.dp))
 
             QuickActionTile(
-                title = "Sovereign Vault & JSON Export",
-                subtitle = "100% on-device database metrics and portable backup",
+                title = "Vault & export",
+                subtitle = "Your data, backed up as portable JSON",
                 icon = Icons.Default.Shield,
                 accent = LumaMint,
                 onClick = {

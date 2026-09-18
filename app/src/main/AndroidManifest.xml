@@ -4,6 +4,10 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Reads device calendar events so the Time lens reflects the real schedule. Parsed on-device, never uploaded. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- Reads inbound bank/UPI SMS to parse transactions into the Money ledger. Parsed on-device, never uploaded. -->
+    <uses-permission android:name="android.permission.READ_SMS" />
 
     <application
         android:allowBackup="true"

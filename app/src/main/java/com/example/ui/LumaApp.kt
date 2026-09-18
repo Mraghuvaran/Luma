@@ -47,9 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.data.model.ConnectedSourceEntity
-import com.example.data.model.PatternInsightEntity
-import com.example.ui.components.GeminiStudioDialog
+import com.example.data.model.*
 import com.example.ui.components.LumaBackground
 import com.example.ui.components.LumaLens
 import com.example.ui.components.LumaNavigationDock
@@ -59,11 +57,13 @@ import com.example.ui.screens.MirrorScreen
 import com.example.ui.screens.MoneyScreen
 import com.example.ui.screens.PatternsScreen
 import com.example.ui.screens.TimeScreen
+import com.example.ui.screens.dialogs.AddActivityDialog
 import com.example.ui.screens.dialogs.AddChapterDialog
 import com.example.ui.screens.dialogs.AddDecisionDialog
 import com.example.ui.screens.dialogs.AddThoughtDialog
 import com.example.ui.screens.dialogs.InsightDetailDialog
 import com.example.ui.screens.dialogs.IntegrationsHubDialog
+import com.example.ui.screens.dialogs.LumaAgentDialog
 import com.example.ui.screens.dialogs.QuickCaptureMenuDialog
 import com.example.ui.screens.dialogs.ReflectionReportDialog
 import com.example.ui.screens.dialogs.SignatureAddExpenseDialog
@@ -81,6 +81,9 @@ import com.example.ui.theme.LumaViolet
 import androidx.compose.material3.windowsizeclass.WindowSizeClass
 import com.example.ui.viewmodel.LumaViewModel
 
+import com.example.ui.screens.dialogs.InspectableItem
+import com.example.ui.screens.dialogs.ItemInspectorDialog
+
 /**
  * Root Composable for Luma Personal OS
  */
@@ -97,15 +100,16 @@ fun LumaApp(
     var showQuickActionSheet by remember { mutableStateOf(false) }
     var showAddExpenseDialog by remember { mutableStateOf(false) }
     var showAddThoughtDialog by remember { mutableStateOf(false) }
+    var showAddActivityDialog by remember { mutableStateOf(false) }
     var showAddDecisionDialog by remember { mutableStateOf(false) }
     var showReflectionReport by remember { mutableStateOf(false) }
     var showAddChapterDialog by remember { mutableStateOf(false) }
     var showSovereignVault by remember { mutableStateOf(false) }
     var showIntegrationsHub by remember { mutableStateOf(false) }
-    var showGeminiStudio by remember { mutableStateOf(false) }
-    var initialGeminiStudioTab by remember { mutableStateOf(0) }
+    var showAgentChatDialog by remember { mutableStateOf(false) }
     var selectedInsightForDetail by remember { mutableStateOf<PatternInsightEntity?>(null) }
     var selectedSourceForConsent by remember { mutableStateOf<ConnectedSourceEntity?>(null) }
+    var inspectedItem by remember { mutableStateOf<InspectableItem?>(null) }
 
     LumaBackground {
         Box(
@@ -135,20 +139,22 @@ fun LumaApp(
                         onPredictCategory = { rawText ->
                             viewModel.predictInputCategoryLocally(rawText)
                         },
-                        onOpenGeminiStudio = { tab ->
-                            initialGeminiStudioTab = tab
-                            showGeminiStudio = true
-                        }
+                        onOpenAgentChat = { showAgentChatDialog = true },
+                        onInspectExpense = { inspectedItem = InspectableItem.Expense(it) },
+                        onInspectThought = { inspectedItem = InspectableItem.Thought(it) }
                     )
                     LumaLens.MONEY -> MoneyScreen(
                         uiState = uiState,
                         onOpenAddExpense = { showAddExpenseDialog = true },
                         onContributeGoal = { id, amt -> viewModel.contributeToGoal(id, amt) },
-                        onOpenIntegrationsHub = { showIntegrationsHub = true }
+                        onOpenIntegrationsHub = { showIntegrationsHub = true },
+                        onInspectExpense = { inspectedItem = InspectableItem.Expense(it) },
+                        onInspectGoal = { inspectedItem = InspectableItem.Goal(it) }
                     )
                     LumaLens.TIME -> TimeScreen(
                         uiState = uiState,
-                        onOpenSourceSettings = { showIntegrationsHub = true }
+                        onOpenSourceSettings = { showIntegrationsHub = true },
+                        onInspectActivity = { inspectedItem = InspectableItem.Activity(it) }
                     )
                     LumaLens.MIND -> MindScreen(
                         uiState = uiState,
@@ -157,7 +163,9 @@ fun LumaApp(
                         onResolveDecision = { id, outcome, reflection ->
                             viewModel.resolveDecision(id, outcome, reflection)
                         },
-                        onOpenIntegrationsHub = { showIntegrationsHub = true }
+                        onOpenIntegrationsHub = { showIntegrationsHub = true },
+                        onInspectThought = { inspectedItem = InspectableItem.Thought(it) },
+                        onInspectDecision = { inspectedItem = InspectableItem.Decision(it) }
                     )
                     LumaLens.PATTERNS -> PatternsScreen(
                         uiState = uiState,
@@ -172,7 +180,8 @@ fun LumaApp(
                         onOpenReflectionReport = { showReflectionReport = true },
                         onOpenSovereignVault = { showSovereignVault = true },
                         onOpenAddChapter = { showAddChapterDialog = true },
-                        onOpenIntegrationsHub = { showIntegrationsHub = true }
+                        onOpenIntegrationsHub = { showIntegrationsHub = true },
+                        onInspectChapter = { inspectedItem = InspectableItem.Chapter(it) }
                     )
                 }
             }
@@ -193,15 +202,13 @@ fun LumaApp(
             onDismiss = { showQuickActionSheet = false },
             onSelectExpense = { showAddExpenseDialog = true },
             onSelectThought = { showAddThoughtDialog = true },
+            onSelectActivity = { showAddActivityDialog = true },
             onSelectDecision = { showAddDecisionDialog = true },
             onSelectChapter = { showAddChapterDialog = true },
             onSelectReport = { showReflectionReport = true },
             onSelectVault = { showSovereignVault = true },
             onSelectIntegrations = { showIntegrationsHub = true },
-            onSelectGeminiStudio = { tab ->
-                initialGeminiStudioTab = tab
-                showGeminiStudio = true
-            }
+            onSelectAgentChat = { showAgentChatDialog = true }
         )
     }
 
@@ -212,6 +219,17 @@ fun LumaApp(
             onSaveExpense = { amount, category, note, isIncome ->
                 viewModel.addExpense(amount, category, note, isIncome)
                 showAddExpenseDialog = false
+            }
+        )
+    }
+
+    // Add Activity Sheet
+    if (showAddActivityDialog) {
+        AddActivityDialog(
+            onDismiss = { showAddActivityDialog = false },
+            onSaveActivity = { title, type, duration, energy ->
+                viewModel.addActivity(title, type, duration, energy)
+                showAddActivityDialog = false
             }
         )
     }
@@ -281,7 +299,9 @@ fun LumaApp(
     if (showSovereignVault) {
         SovereignVaultDialog(
             uiState = uiState,
-            onDismiss = { showSovereignVault = false }
+            onDismiss = { showSovereignVault = false },
+            onClearData = { viewModel.clearAllUserData() },
+            onLoadSampleData = { viewModel.loadSampleData() }
         )
     }
 
@@ -297,6 +317,7 @@ fun LumaApp(
             },
             onSyncAll = { viewModel.syncAllSources() },
             onSyncSingle = { viewModel.syncSingleSource(it) },
+            onScanDevice = { sourceId, callback -> viewModel.scanDeviceSource(sourceId, callback) },
             onIngestBankSms = { text, callback -> viewModel.ingestBankSms(text, callback) },
             onIngestCalendarEvent = { title, dur, cal, callback -> viewModel.ingestCalendarEvent(title, dur, cal, callback) },
             onIngestWorkSignal = { plat, title, dur, isMtg, callback -> viewModel.ingestWorkSignal(plat, title, dur, isMtg, callback) },
@@ -304,12 +325,24 @@ fun LumaApp(
         )
     }
 
-    // Gemini Intelligence Studio Dialog (Chat, Audio Transcription, Live Voice)
-    if (showGeminiStudio) {
-        GeminiStudioDialog(
+    // Single agent chat surface: conversation, personas, voice input and tools
+    if (showAgentChatDialog) {
+        LumaAgentDialog(
             viewModel = viewModel,
-            initialTab = initialGeminiStudioTab,
-            onDismiss = { showGeminiStudio = false }
+            onDismiss = { showAgentChatDialog = false }
+        )
+    }
+
+    // Sovereign Item Inspector & Universal CRUD Editor (§6)
+    inspectedItem?.let { item ->
+        ItemInspectorDialog(
+            item = item,
+            dao = viewModel.getDao(),
+            onDismiss = { inspectedItem = null },
+            onConsultAi = { prompt ->
+                inspectedItem = null
+                showAgentChatDialog = true
+            }
         )
     }
 }

@@ -12,6 +12,66 @@ import com.example.data.model.TimeActivityEntity
 
 object InitialDataSeeder {
 
+    /**
+     * The five device conduits every install knows about. Inert slots —
+     * disconnected, zero counts — until the user explicitly enables one.
+     * Seeded on first launch so the Integrations Hub always has
+     * something honest to show; this is configuration, not journal data.
+     */
+    fun defaultConduits(now: Long = System.currentTimeMillis()): List<ConnectedSourceEntity> =
+        listOf(
+            ConnectedSourceEntity(
+                sourceId = "calendar",
+                displayName = "Device Calendar",
+                description = "Reads events already on this device and logs them into your time stream. Nothing leaves the phone.",
+                isConnected = false,
+                lastSyncTimestamp = now,
+                itemCount = 0,
+                permissionsGranted = "Needs calendar access",
+                leavesDevice = false
+            ),
+            ConnectedSourceEntity(
+                sourceId = "teams",
+                displayName = "Microsoft Teams",
+                description = "No system API on Android. Paste meeting notes to log the time manually.",
+                isConnected = false,
+                lastSyncTimestamp = now,
+                itemCount = 0,
+                permissionsGranted = "Manual paste-in only",
+                leavesDevice = false
+            ),
+            ConnectedSourceEntity(
+                sourceId = "slack",
+                displayName = "Slack Collaboration",
+                description = "No system API on Android. Paste threads or huddle notes to log the time manually.",
+                isConnected = false,
+                lastSyncTimestamp = now,
+                itemCount = 0,
+                permissionsGranted = "Manual paste-in only",
+                leavesDevice = false
+            ),
+            ConnectedSourceEntity(
+                sourceId = "sms_expenses",
+                displayName = "Messages & Bank SMS",
+                description = "Reads transaction alerts already in your inbox and parses them into expenses on-device.",
+                isConnected = false,
+                lastSyncTimestamp = now,
+                itemCount = 0,
+                permissionsGranted = "Needs SMS access",
+                leavesDevice = false
+            ),
+            ConnectedSourceEntity(
+                sourceId = "notes_app",
+                displayName = "Notes App & Obsidian",
+                description = "No system API on Android. Paste note text to capture thoughts, hashtags, and decisions.",
+                isConnected = false,
+                lastSyncTimestamp = now,
+                itemCount = 0,
+                permissionsGranted = "Manual paste-in only",
+                leavesDevice = false
+            )
+        )
+
     suspend fun seedInitialData(dao: LumaDao) {
         val now = System.currentTimeMillis()
         val day = 86_400_000L
@@ -32,21 +92,21 @@ object InitialDataSeeder {
                 ConnectedSourceEntity(
                     sourceId = "teams",
                     displayName = "Microsoft Teams",
-                    description = "Tracks scheduled syncs, calls, and real-time collaboration load.",
+                    description = "No system API on Android. Paste meeting notes to log the time manually.",
                     isConnected = true,
                     lastSyncTimestamp = now - 25 * 60 * 1000L,
                     itemCount = 19,
-                    permissionsGranted = "Meeting schedule & presence indicators",
+                    permissionsGranted = "Manual paste-in only",
                     leavesDevice = false
                 ),
                 ConnectedSourceEntity(
                     sourceId = "slack",
                     displayName = "Slack Collaboration",
-                    description = "Extracts async communication channels, huddles, and thread action items.",
+                    description = "No system API on Android. Paste threads or huddle notes to log the time manually.",
                     isConnected = true,
                     lastSyncTimestamp = now - 45 * 60 * 1000L,
                     itemCount = 31,
-                    permissionsGranted = "Saved items & channel volume only",
+                    permissionsGranted = "Manual paste-in only",
                     leavesDevice = false
                 ),
                 ConnectedSourceEntity(
@@ -62,11 +122,11 @@ object InitialDataSeeder {
                 ConnectedSourceEntity(
                     sourceId = "notes_app",
                     displayName = "Notes App & Obsidian",
-                    description = "Ingests markdown journal notes, thoughts, hashtags, and extracted decisions.",
+                    description = "No system API on Android. Paste note text to capture thoughts, hashtags, and decisions.",
                     isConnected = true,
                     lastSyncTimestamp = now - 60 * 60 * 1000L,
                     itemCount = 44,
-                    permissionsGranted = "Local directory / markdown file read",
+                    permissionsGranted = "Manual paste-in only",
                     leavesDevice = false
                 )
             )

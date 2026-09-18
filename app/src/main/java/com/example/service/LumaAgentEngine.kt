@@ -41,22 +41,56 @@ data class AgentTurnResponse(
 )
 
 /**
+ * Global Undo & Recovery Registry for destructive actions across all agent interactions.
+ */
+object AgentUndoRegistry {
+    var lastDeletedExpense: ExpenseEntity? = null
+    var lastDeletedThought: ThoughtEntity? = null
+    var lastDeletedDecision: DecisionEntity? = null
+    var lastDeletedGoal: GoalEntity? = null
+    var lastDeletedChapter: LifeChapterEntity? = null
+
+    fun hasUndoableAction(): Boolean =
+        lastDeletedExpense != null || lastDeletedThought != null || lastDeletedDecision != null || lastDeletedGoal != null || lastDeletedChapter != null
+
+    fun getLastDeletedSummary(): String {
+        return when {
+            lastDeletedExpense != null -> "Expense (₹${lastDeletedExpense?.amount} - ${lastDeletedExpense?.category})"
+            lastDeletedThought != null -> "Thought (\"${lastDeletedThought?.content?.take(30)}...\")"
+            lastDeletedDecision != null -> "Decision (\"${lastDeletedDecision?.decisionText?.take(30)}...\")"
+            lastDeletedGoal != null -> "Goal (${lastDeletedGoal?.title})"
+            lastDeletedChapter != null -> "Chapter (${lastDeletedChapter?.title})"
+            else -> "No recent deleted items"
+        }
+    }
+
+    fun clear() {
+        lastDeletedExpense = null
+        lastDeletedThought = null
+        lastDeletedDecision = null
+        lastDeletedGoal = null
+        lastDeletedChapter = null
+    }
+}
+
+/**
  * Agentic AI Engine for Luma Personal OS.
- * Powered by Google Gemini Function Calling & Tool Execution.
- * Allows the AI Companion to autonomously query, add, update, and manage all life domain records.
+ * Powered by Google Gemini Multi-Turn Function Calling, Multi-Step Tool Loops & Parallel Tool Execution.
+ * Allows the AI Companion to autonomously query, add, delete, resolve, undo, and delegate across all life domains.
  */
 class LumaAgentEngine(
     private val geminiService: GeminiService = GeminiService(),
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
-        .build()
+        .build(),
+    private val apiKeyProvider: () -> String = { com.example.BuildConfig.GEMINI_API_KEY }
 ) {
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
     /**
-     * Executes an agentic conversation turn with full tool calling capabilities across the Room database.
+     * Executes an agentic conversation turn with multi-step & parallel tool execution capabilities.
      */
     suspend fun processAgentTurn(
         userMessage: String,
@@ -67,7 +101,7 @@ class LumaAgentEngine(
     ): AgentTurnResponse = withContext(Dispatchers.IO) {
         val executedActions = mutableListOf<AgentActionResult>()
 
-        val apiKey = com.example.BuildConfig.GEMINI_API_KEY
+        val apiKey = apiKeyProvider()
         val hasKey = apiKey.isNotBlank() && !apiKey.startsWith("MY_GEMINI", ignoreCase = true) && apiKey != "null"
 
         if (hasKey) {
@@ -75,174 +109,160 @@ class LumaAgentEngine(
                 val resolvedModel = when {
                     model.contains("pro", ignoreCase = true) -> GeminiService.MODEL_PRO
                     model.contains("lite", ignoreCase = true) -> GeminiService.MODEL_FLASH_LITE
-                    else -> GeminiService.MODEL_FLASH
+                    model.isNotBlank() -> model
+                    else -> GeminiService.MODEL_FLASH_LITE
                 }
 
                 val systemPrompt = buildSystemInstruction(persona)
                 val toolsJson = buildToolDeclarations()
+                val modelPath = if (resolvedModel.startsWith("models/")) resolvedModel else "models/$resolvedModel"
+                val url = "https://generativelanguage.googleapis.com/v1beta/$modelPath:generateContent?key=$apiKey"
 
-                // Initial Request Body
-                val requestPayload = JSONObject()
-                val contentsArray = JSONArray()
+                val genConfig = JSONObject().apply {
+                    put("temperature", 0.4)
+                }
+
+                val sysObj = JSONObject().apply {
+                    val sysParts = JSONArray()
+                    val sp = JSONObject().apply { put("text", systemPrompt) }
+                    sysParts.put(sp)
+                    put("parts", sysParts)
+                }
+
+                // Cumulative contents array
+                val currentContents = JSONArray()
 
                 // Add past conversation turns
                 val recent = conversationHistory.takeLast(10)
                 for (msg in recent) {
-                    val turnObj = JSONObject()
-                    turnObj.put("role", if (msg.role == "user") "user" else "model")
-                    val parts = JSONArray()
-                    val p = JSONObject()
-                    p.put("text", msg.text)
-                    parts.put(p)
-                    turnObj.put("parts", parts)
-                    contentsArray.put(turnObj)
+                    val turnObj = JSONObject().apply {
+                        put("role", if (msg.role == "user") "user" else "model")
+                        val parts = JSONArray()
+                        val p = JSONObject().apply { put("text", msg.text) }
+                        parts.put(p)
+                        put("parts", parts)
+                    }
+                    currentContents.put(turnObj)
                 }
 
                 // Add current user turn
-                val userTurn = JSONObject()
-                userTurn.put("role", "user")
-                val userParts = JSONArray()
-                val textPart = JSONObject()
-                textPart.put("text", userMessage)
-                userParts.put(textPart)
-                userTurn.put("parts", userParts)
-                contentsArray.put(userTurn)
+                val userTurn = JSONObject().apply {
+                    put("role", "user")
+                    val userParts = JSONArray()
+                    val textPart = JSONObject().apply { put("text", userMessage) }
+                    userParts.put(textPart)
+                    put("parts", userParts)
+                }
+                currentContents.put(userTurn)
 
-                requestPayload.put("contents", contentsArray)
+                var loopCount = 0
+                val maxLoops = 4
+                var lastModelText = ""
 
-                // Add System Instruction
-                val sysObj = JSONObject()
-                val sysParts = JSONArray()
-                val sp = JSONObject()
-                sp.put("text", systemPrompt)
-                sysParts.put(sp)
-                sysObj.put("parts", sysParts)
-                requestPayload.put("systemInstruction", sysObj)
+                // Multi-step & parallel tool loop
+                while (loopCount < maxLoops) {
+                    loopCount++
 
-                // Add Tools
-                requestPayload.put("tools", toolsJson)
+                    val requestPayload = JSONObject().apply {
+                        put("contents", currentContents)
+                        put("systemInstruction", sysObj)
+                        put("tools", toolsJson)
+                        put("generationConfig", genConfig)
+                    }
 
-                // Add Generation Config
-                val genConfig = JSONObject()
-                genConfig.put("temperature", 0.4)
-                requestPayload.put("generationConfig", genConfig)
+                    val request = Request.Builder()
+                        .url(url)
+                        .post(requestPayload.toString().toRequestBody(jsonMediaType))
+                        .build()
 
-                // First Turn Call
-                val url = "https://generativelanguage.googleapis.com/v1beta/$resolvedModel:generateContent?key=$apiKey"
-                val request = Request.Builder()
-                    .url(url)
-                    .post(requestPayload.toString().toRequestBody(jsonMediaType))
-                    .build()
+                    val (hasFunctionCalls, textOutput) = client.newCall(request).execute().use { response ->
+                        val responseBody = response.body?.string()
+                        if (!response.isSuccessful || responseBody.isNullOrBlank()) {
+                            android.util.Log.e("LumaAgentEngine", "Gemini API failed with code ${response.code}: $responseBody")
+                            return@use Pair(false, "")
+                        }
 
-                client.newCall(request).execute().use { response ->
-                    val responseBody = response.body?.string()
-                    if (response.isSuccessful && !responseBody.isNullOrBlank()) {
                         val root = JSONObject(responseBody)
-                        val candidates = root.optJSONArray("candidates")
-                        if (candidates != null && candidates.length() > 0) {
-                            val candidate = candidates.getJSONObject(0)
-                            val content = candidate.optJSONObject("content")
-                            val parts = content?.optJSONArray("parts")
+                        val candidates = root.optJSONArray("candidates") ?: run {
+                            android.util.Log.e("LumaAgentEngine", "Gemini API response missing candidates: $responseBody")
+                            return@use Pair(false, "")
+                        }
+                        if (candidates.length() == 0) return@use Pair(false, "")
 
-                            if (parts != null && parts.length() > 0) {
-                                var functionCallObj: JSONObject? = null
-                                var textContent = ""
+                        val candidate = candidates.getJSONObject(0)
+                        val content = candidate.optJSONObject("content")
+                        val parts = content?.optJSONArray("parts") ?: return@use Pair(false, "")
 
-                                for (i in 0 until parts.length()) {
-                                    val part = parts.getJSONObject(i)
-                                    if (part.has("functionCall")) {
-                                        functionCallObj = part.getJSONObject("functionCall")
-                                    }
-                                    if (part.has("text")) {
-                                        textContent += part.optString("text")
-                                    }
-                                }
+                        val functionCalls = mutableListOf<JSONObject>()
+                        var textAcc = ""
 
-                                if (functionCallObj != null) {
-                                    val functionName = functionCallObj.optString("name")
-                                    val args = functionCallObj.optJSONObject("args") ?: JSONObject()
-
-                                    // Execute local tool on Room DAO
-                                    val toolResult = executeLocalTool(functionName, args, dao)
-                                    executedActions.add(toolResult)
-
-                                    // Follow-up call to Gemini providing the function response
-                                    val followUpPayload = JSONObject()
-                                    val followUpContents = JSONArray()
-
-                                    // Clone prior turns
-                                    for (j in 0 until contentsArray.length()) {
-                                        followUpContents.put(contentsArray.getJSONObject(j))
-                                    }
-
-                                    // Model function call turn
-                                    val modelFuncTurn = JSONObject()
-                                    modelFuncTurn.put("role", "model")
-                                    val mParts = JSONArray()
-                                    val fcPart = JSONObject()
-                                    fcPart.put("functionCall", functionCallObj)
-                                    mParts.put(fcPart)
-                                    modelFuncTurn.put("parts", mParts)
-                                    followUpContents.put(modelFuncTurn)
-
-                                    // Function execution response turn
-                                    val funcRespTurn = JSONObject()
-                                    funcRespTurn.put("role", "user") // or function role in v1beta
-                                    val frParts = JSONArray()
-                                    val frPart = JSONObject()
-                                    val frInner = JSONObject()
-                                    frInner.put("name", functionName)
-                                    val respObj = JSONObject()
-                                    respObj.put("result", toolResult.dataPreview ?: toolResult.summaryText)
-                                    respObj.put("success", toolResult.success)
-                                    frInner.put("response", respObj)
-                                    frPart.put("functionResponse", frInner)
-                                    frParts.put(frPart)
-                                    funcRespTurn.put("parts", frParts)
-                                    followUpContents.put(funcRespTurn)
-
-                                    followUpPayload.put("contents", followUpContents)
-                                    followUpPayload.put("systemInstruction", sysObj)
-                                    followUpPayload.put("generationConfig", genConfig)
-
-                                    val followUpReq = Request.Builder()
-                                        .url(url)
-                                        .post(followUpPayload.toString().toRequestBody(jsonMediaType))
-                                        .build()
-
-                                    client.newCall(followUpReq).execute().use { followUpRes ->
-                                        val fuBody = followUpRes.body?.string()
-                                        if (followUpRes.isSuccessful && !fuBody.isNullOrBlank()) {
-                                            val fuRoot = JSONObject(fuBody)
-                                            val fuCand = fuRoot.optJSONArray("candidates")?.optJSONObject(0)
-                                            val fuParts = fuCand?.optJSONObject("content")?.optJSONArray("parts")
-                                            val finalAnswer = fuParts?.optJSONObject(0)?.optString("text")
-                                            if (!finalAnswer.isNullOrBlank()) {
-                                                return@withContext AgentTurnResponse(
-                                                    finalText = finalAnswer,
-                                                    actionsExecuted = executedActions,
-                                                    modelUsed = resolvedModel
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    // If follow up did not return text, return structured tool outcome
-                                    return@withContext AgentTurnResponse(
-                                        finalText = "I have executed the requested operation: ${toolResult.summaryText}",
-                                        actionsExecuted = executedActions,
-                                        modelUsed = resolvedModel
-                                    )
-                                } else if (textContent.isNotBlank()) {
-                                    return@withContext AgentTurnResponse(
-                                        finalText = textContent,
-                                        actionsExecuted = emptyList(),
-                                        modelUsed = resolvedModel
-                                    )
-                                }
+                        for (i in 0 until parts.length()) {
+                            val part = parts.getJSONObject(i)
+                            if (part.has("functionCall")) {
+                                functionCalls.add(part.getJSONObject("functionCall"))
+                            }
+                            if (part.has("text")) {
+                                textAcc += part.optString("text")
                             }
                         }
+
+                        if (functionCalls.isEmpty()) {
+                            Pair(false, textAcc)
+                        } else {
+                            // 1. Append Model Turn with full parts (preserving thoughtSignature, id, functionCall)
+                            currentContents.put(content)
+
+                            // 2. Execute each functionCall locally
+                            val userFuncRespTurn = JSONObject().apply {
+                                put("role", "user")
+                                val respParts = JSONArray()
+
+                                for (fc in functionCalls) {
+                                    val fName = fc.optString("name")
+                                    val args = fc.optJSONObject("args") ?: JSONObject()
+                                    val toolResult = executeLocalTool(fName, args, dao)
+                                    executedActions.add(toolResult)
+
+                                    val frPart = JSONObject().apply {
+                                        val frInner = JSONObject().apply {
+                                            put("name", fName)
+                                            val respObj = JSONObject().apply {
+                                                put("result", toolResult.dataPreview ?: toolResult.summaryText)
+                                                put("success", toolResult.success)
+                                            }
+                                            put("response", respObj)
+                                        }
+                                        put("functionResponse", frInner)
+                                    }
+                                    respParts.put(frPart)
+                                }
+                                put("parts", respParts)
+                            }
+                            currentContents.put(userFuncRespTurn)
+
+                            Pair(true, textAcc)
+                        }
                     }
+
+                    if (!hasFunctionCalls) {
+                        lastModelText = textOutput
+                        break
+                    }
+                }
+
+                if (lastModelText.isNotBlank()) {
+                    return@withContext AgentTurnResponse(
+                        finalText = lastModelText,
+                        actionsExecuted = executedActions,
+                        modelUsed = resolvedModel
+                    )
+                } else if (executedActions.isNotEmpty()) {
+                    val summaries = executedActions.joinToString("\n") { "• [${it.toolName}]: ${it.summaryText}" }
+                    return@withContext AgentTurnResponse(
+                        finalText = "Operations completed successfully:\n\n$summaries",
+                        actionsExecuted = executedActions,
+                        modelUsed = resolvedModel
+                    )
                 }
             } catch (e: Exception) {
                 // Fall back to autonomous deterministic engine
@@ -252,6 +272,24 @@ class LumaAgentEngine(
         // Deterministic Autonomous Engine (Zero-Latency Local Fallback & Prototyping)
         executeLocalAutonomousTurn(userMessage, persona, dao, model)
     }
+
+    /** True when a usable Gemini API key is configured. Council sections only delegate to Gemini in that case. */
+    fun hasConfiguredApiKey(): Boolean {
+        val key = apiKeyProvider()
+        return key.isNotBlank() && !key.startsWith("MY_GEMINI", ignoreCase = true) && key != "null"
+    }
+
+    /**
+     * Convene Luma's Phase-2 multi-agent council (Wealth Architect, Cognitive Philosopher,
+     * Chronos Engine, Life Biographer) over the user's real records and return a synthesized review.
+     */
+    suspend fun conveneCouncil(
+        query: String,
+        dao: LumaDao,
+        model: String = GeminiService.MODEL_FLASH
+    ): CouncilResponse = councilRunner.conveneCouncil(query, dao, model)
+
+    private val councilRunner by lazy { AgentCouncil(this) }
 
     /**
      * Executes the requested tool function locally on the Room database.
@@ -281,13 +319,13 @@ class LumaAgentEngine(
                     filtered = filtered.filter { it.amount in minAmount..maxAmount }.take(limit)
 
                     val totalSum = filtered.sumOf { it.amount }
-                    val preview = filtered.joinToString("\n") { "• $${String.format(Locale.US, "%.2f", it.amount)} | ${it.category} | ${it.contextNote}" }
+                    val preview = filtered.joinToString("\n") { "• ₹${String.format(Locale("en", "IN"), "%.2f", it.amount)} | ${it.category} | ${it.contextNote}" }
 
                     AgentActionResult(
                         toolName = "query_expenses",
-                        summaryText = "Found ${filtered.size} expenses totaling $${String.format(Locale.US, "%.2f", totalSum)}",
+                        summaryText = "Found ${filtered.size} expenses totaling ₹${String.format(Locale("en", "IN"), "%.2f", totalSum)}",
                         success = true,
-                        dataPreview = "Total: $${String.format(Locale.US, "%.2f", totalSum)}\n$preview"
+                        dataPreview = "Total: ₹${String.format(Locale("en", "IN"), "%.2f", totalSum)}\n$preview"
                     )
                 }
 
@@ -309,21 +347,58 @@ class LumaAgentEngine(
 
                     AgentActionResult(
                         toolName = "add_expense",
-                        summaryText = "Added ${if (isIncome) "income" else "expense"} of $${String.format(Locale.US, "%.2f", amount)} ($category)",
+                        summaryText = "Added ${if (isIncome) "income" else "expense"} of ₹${String.format(Locale("en", "IN"), "%.2f", amount)} ($category)",
                         success = true,
-                        dataPreview = "Created record ID #$id: $${String.format(Locale.US, "%.2f", amount)} in $category [Note: $note]"
+                        dataPreview = "Created record ID #$id: ₹${String.format(Locale("en", "IN"), "%.2f", amount)} in $category [Note: $note]"
                     )
                 }
 
                 "delete_expense" -> {
                     val id = args.optLong("id", -1L)
-                    val count = if (id > 0) dao.deleteExpenseById(id) else 0
-                    AgentActionResult(
-                        toolName = "delete_expense",
-                        summaryText = if (count > 0) "Deleted expense record #$id" else "Expense record #$id not found",
-                        success = count > 0,
-                        dataPreview = "Deleted rows: $count"
-                    )
+                    val existing = if (id > 0) dao.getExpenseById(id) else null
+                    if (existing != null) {
+                        AgentUndoRegistry.lastDeletedExpense = existing
+                        val count = dao.deleteExpenseById(id)
+                        AgentActionResult(
+                            toolName = "delete_expense",
+                            summaryText = "Deleted expense record #$id (₹${existing.amount} in ${existing.category}). (Undoable)",
+                            success = count > 0,
+                            dataPreview = "Deleted expense #$id. Say 'undo deletion' to restore."
+                        )
+                    } else {
+                        AgentActionResult(
+                            toolName = "delete_expense",
+                            summaryText = "Expense record #$id not found",
+                            success = false,
+                            dataPreview = "No expense with ID $id"
+                        )
+                    }
+                }
+
+                "update_expense" -> {
+                    val id = args.optLong("id", -1L)
+                    val existing = if (id > 0) dao.getExpenseById(id) else null
+                    if (existing != null) {
+                        val amount = if (args.has("amount")) args.getDouble("amount") else existing.amount
+                        val category = args.optString("category", existing.category)
+                        val note = args.optString("note", existing.contextNote)
+                        val isIncome = if (args.has("isIncome")) args.getBoolean("isIncome") else existing.isIncome
+                        val updated = existing.copy(amount = amount, category = category, contextNote = note, isIncome = isIncome)
+                        dao.updateExpense(updated)
+                        AgentActionResult(
+                            toolName = "update_expense",
+                            summaryText = "Updated expense record #$id to ₹${String.format(Locale("en", "IN"), "%.2f", amount)} ($category)",
+                            success = true,
+                            dataPreview = "Expense #$id updated: ₹${String.format(Locale("en", "IN"), "%.2f", amount)} ($category)"
+                        )
+                    } else {
+                        AgentActionResult(
+                            toolName = "update_expense",
+                            summaryText = "Expense #$id not found to update",
+                            success = false,
+                            dataPreview = "No expense with ID $id"
+                        )
+                    }
                 }
 
                 "query_thoughts" -> {
@@ -374,13 +449,48 @@ class LumaAgentEngine(
 
                 "delete_thought" -> {
                     val id = args.optLong("id", -1L)
-                    val count = if (id > 0) dao.deleteThoughtById(id) else 0
-                    AgentActionResult(
-                        toolName = "delete_thought",
-                        summaryText = if (count > 0) "Deleted thought #$id" else "Thought #$id not found",
-                        success = count > 0,
-                        dataPreview = "Deleted rows: $count"
-                    )
+                    val existing = if (id > 0) dao.getThoughtById(id) else null
+                    if (existing != null) {
+                        AgentUndoRegistry.lastDeletedThought = existing
+                        val count = dao.deleteThoughtById(id)
+                        AgentActionResult(
+                            toolName = "delete_thought",
+                            summaryText = "Deleted thought record #$id. (Undoable)",
+                            success = count > 0,
+                            dataPreview = "Deleted thought #$id. Say 'undo deletion' to restore."
+                        )
+                    } else {
+                        AgentActionResult(
+                            toolName = "delete_thought",
+                            summaryText = "Thought #$id not found",
+                            success = false,
+                            dataPreview = "No thought with ID $id"
+                        )
+                    }
+                }
+
+                "update_thought" -> {
+                    val id = args.optLong("id", -1L)
+                    val existing = if (id > 0) dao.getThoughtById(id) else null
+                    if (existing != null) {
+                        val content = args.optString("content", existing.content)
+                        val tags = args.optString("tags", existing.tags)
+                        val updated = existing.copy(content = content, tags = tags)
+                        dao.updateThought(updated)
+                        AgentActionResult(
+                            toolName = "update_thought",
+                            summaryText = "Updated thought record #$id",
+                            success = true,
+                            dataPreview = "Thought #$id updated: \"$content\""
+                        )
+                    } else {
+                        AgentActionResult(
+                            toolName = "update_thought",
+                            summaryText = "Thought #$id not found to update",
+                            success = false,
+                            dataPreview = "No thought with ID $id"
+                        )
+                    }
                 }
 
                 "query_decisions" -> {
@@ -462,6 +572,28 @@ class LumaAgentEngine(
                     }
                 }
 
+                "delete_decision" -> {
+                    val id = args.optLong("id", -1L)
+                    val existing = if (id > 0) dao.getDecisionById(id) else null
+                    if (existing != null) {
+                        AgentUndoRegistry.lastDeletedDecision = existing
+                        val count = dao.deleteDecisionById(id)
+                        AgentActionResult(
+                            toolName = "delete_decision",
+                            summaryText = "Deleted decision record #$id. (Undoable)",
+                            success = count > 0,
+                            dataPreview = "Deleted decision #$id. Say 'undo deletion' to restore."
+                        )
+                    } else {
+                        AgentActionResult(
+                            toolName = "delete_decision",
+                            summaryText = "Decision #$id not found",
+                            success = false,
+                            dataPreview = "No decision with ID $id"
+                        )
+                    }
+                }
+
                 "query_activities" -> {
                     val type = args.optString("activityType").takeIf { it.isNotBlank() }
                     val all = dao.getAllActivities().first()
@@ -499,16 +631,62 @@ class LumaAgentEngine(
                     )
                 }
 
+                "update_activity" -> {
+                    val id = args.optLong("id", -1L)
+                    val existing = if (id > 0) dao.getActivityById(id) else null
+                    if (existing != null) {
+                        val title = args.optString("activityName", existing.title)
+                        val duration = if (args.has("durationMinutes")) args.getInt("durationMinutes") else existing.durationMinutes
+                        val type = args.optString("activityType", existing.activityType)
+                        val updated = existing.copy(title = title, durationMinutes = duration, activityType = type)
+                        dao.updateActivity(updated)
+                        AgentActionResult(
+                            toolName = "update_activity",
+                            summaryText = "Updated activity #$id ($title, $duration min)",
+                            success = true,
+                            dataPreview = "Activity #$id updated: $title"
+                        )
+                    } else {
+                        AgentActionResult(
+                            toolName = "update_activity",
+                            summaryText = "Activity #$id not found to update",
+                            success = false,
+                            dataPreview = "No activity with ID $id"
+                        )
+                    }
+                }
+
+                "delete_activity" -> {
+                    val id = args.optLong("id", -1L)
+                    val existing = if (id > 0) dao.getActivityById(id) else null
+                    if (existing != null) {
+                        val count = dao.deleteActivityById(id)
+                        AgentActionResult(
+                            toolName = "delete_activity",
+                            summaryText = "Deleted activity #$id (${existing.title})",
+                            success = count > 0,
+                            dataPreview = "Activity #$id deleted."
+                        )
+                    } else {
+                        AgentActionResult(
+                            toolName = "delete_activity",
+                            summaryText = "Activity #$id not found",
+                            success = false,
+                            dataPreview = "No activity with ID $id"
+                        )
+                    }
+                }
+
                 "query_goals" -> {
                     val all = dao.getAllGoals().first()
                     val preview = all.joinToString("\n") {
-                        "• Goal #${it.id}: ${it.title} - $${it.currentAmount}/$${it.targetAmount} (${if (it.isCompleted) "Completed" else "In Progress"})"
+                        "• Goal #${it.id}: ${it.title} - ₹${it.currentAmount}/₹${it.targetAmount} (${if (it.isCompleted) "Completed" else "In Progress"})"
                     }
                     AgentActionResult(
                         toolName = "query_goals",
                         summaryText = "Retrieved ${all.size} goals (${all.count { it.isCompleted }} completed)",
                         success = true,
-                        dataPreview = preview
+                        dataPreview = preview.ifBlank { "No goals currently set." }
                     )
                 }
 
@@ -528,10 +706,57 @@ class LumaAgentEngine(
 
                     AgentActionResult(
                         toolName = "add_goal",
-                        summaryText = "Created new goal: $title ($${String.format(Locale.US, "%.0f", targetAmount)})",
+                        summaryText = "Created new goal: $title (₹${String.format(Locale("en", "IN"), "%.0f", targetAmount)})",
                         success = true,
-                        dataPreview = "Goal ID #$id created"
+                        dataPreview = "Goal ID #$id created for $title (₹${String.format(Locale("en", "IN"), "%.0f", targetAmount)})"
                     )
+                }
+
+                "update_goal" -> {
+                    val id = args.optLong("id", -1L)
+                    val existing = if (id > 0) dao.getGoalById(id) else null
+                    if (existing != null) {
+                        val title = args.optString("title", existing.title)
+                        val target = if (args.has("targetAmount")) args.getDouble("targetAmount") else existing.targetAmount
+                        val current = if (args.has("currentAmount")) args.getDouble("currentAmount") else existing.currentAmount
+                        val updated = existing.copy(title = title, targetAmount = target, currentAmount = current, isCompleted = current >= target)
+                        dao.updateGoal(updated)
+                        AgentActionResult(
+                            toolName = "update_goal",
+                            summaryText = "Updated goal #$id ($title: ₹${current.toInt()}/₹${target.toInt()})",
+                            success = true,
+                            dataPreview = "Goal #$id updated: $title"
+                        )
+                    } else {
+                        AgentActionResult(
+                            toolName = "update_goal",
+                            summaryText = "Goal #$id not found to update",
+                            success = false,
+                            dataPreview = "No goal with ID $id"
+                        )
+                    }
+                }
+
+                "delete_goal" -> {
+                    val id = args.optLong("id", -1L)
+                    val existing = if (id > 0) dao.getGoalById(id) else null
+                    if (existing != null) {
+                        AgentUndoRegistry.lastDeletedGoal = existing
+                        val count = dao.deleteGoalById(id)
+                        AgentActionResult(
+                            toolName = "delete_goal",
+                            summaryText = "Deleted goal #${id} (${existing.title}). (Undoable)",
+                            success = count > 0,
+                            dataPreview = "Deleted goal #$id. Say 'undo deletion' to restore."
+                        )
+                    } else {
+                        AgentActionResult(
+                            toolName = "delete_goal",
+                            summaryText = "Goal #$id not found",
+                            success = false,
+                            dataPreview = "No goal with ID $id"
+                        )
+                    }
                 }
 
                 "query_chapters" -> {
@@ -541,7 +766,7 @@ class LumaAgentEngine(
                         toolName = "query_chapters",
                         summaryText = "Retrieved ${chapters.size} life chapters",
                         success = true,
-                        dataPreview = preview
+                        dataPreview = preview.ifBlank { "No life chapters recorded." }
                     )
                 }
 
@@ -562,8 +787,54 @@ class LumaAgentEngine(
                         toolName = "add_chapter",
                         summaryText = "Recorded new Life Chapter: \"$title\"",
                         success = true,
-                        dataPreview = "Chapter ID #$id created"
+                        dataPreview = "Chapter ID #$id created: \"$title\""
                     )
+                }
+
+                "update_chapter" -> {
+                    val id = args.optLong("id", -1L)
+                    val existing = if (id > 0) dao.getChapterById(id) else null
+                    if (existing != null) {
+                        val title = args.optString("title", existing.title)
+                        val description = args.optString("description", existing.description)
+                        val updated = existing.copy(title = title, description = description)
+                        dao.updateChapter(updated)
+                        AgentActionResult(
+                            toolName = "update_chapter",
+                            summaryText = "Updated chapter #$id ($title)",
+                            success = true,
+                            dataPreview = "Chapter #$id updated: $title"
+                        )
+                    } else {
+                        AgentActionResult(
+                            toolName = "update_chapter",
+                            summaryText = "Chapter #$id not found to update",
+                            success = false,
+                            dataPreview = "No chapter with ID $id"
+                        )
+                    }
+                }
+
+                "delete_chapter" -> {
+                    val id = args.optLong("id", -1L)
+                    val existing = if (id > 0) dao.getChapterById(id) else null
+                    if (existing != null) {
+                        AgentUndoRegistry.lastDeletedChapter = existing
+                        val count = dao.deleteChapterById(id)
+                        AgentActionResult(
+                            toolName = "delete_chapter",
+                            summaryText = "Deleted chapter #${id} (${existing.title}). (Undoable)",
+                            success = count > 0,
+                            dataPreview = "Deleted chapter #$id. Say 'undo deletion' to restore."
+                        )
+                    } else {
+                        AgentActionResult(
+                            toolName = "delete_chapter",
+                            summaryText = "Chapter #$id not found",
+                            success = false,
+                            dataPreview = "No chapter with ID $id"
+                        )
+                    }
                 }
 
                 "get_personal_os_overview" -> {
@@ -580,7 +851,7 @@ class LumaAgentEngine(
 
                     val summary = """
                         Personal OS Status:
-                        • Expenses: ${expenses.size} items (Total spent: $${String.format(Locale.US, "%.2f", totalSpent)})
+                        • Expenses: ${expenses.size} items (Total spent: ₹${String.format(Locale("en", "IN"), "%.2f", totalSpent)})
                         • Thoughts: ${thoughts.size} reflections logged
                         • Decisions: ${decisions.size} total ($pendingDecisions pending outcome)
                         • Focus Time: ${(focusMins / 60.0).format(1)} hours logged
@@ -593,6 +864,130 @@ class LumaAgentEngine(
                         summaryText = "Fetched complete cross-domain OS metrics",
                         success = true,
                         dataPreview = summary
+                    )
+                }
+
+                "undo_last_action" -> {
+                    when {
+                        AgentUndoRegistry.lastDeletedExpense != null -> {
+                            val exp = AgentUndoRegistry.lastDeletedExpense!!
+                            val newId = dao.insertExpense(exp.copy(id = 0))
+                            AgentUndoRegistry.lastDeletedExpense = null
+                            AgentActionResult(
+                                toolName = "undo_last_action",
+                                summaryText = "Restored deleted expense (₹${exp.amount} - ${exp.category}) as record #$newId",
+                                success = true,
+                                dataPreview = "Successfully restored expense: ₹${exp.amount} (${exp.category})"
+                            )
+                        }
+                        AgentUndoRegistry.lastDeletedThought != null -> {
+                            val tht = AgentUndoRegistry.lastDeletedThought!!
+                            val newId = dao.insertThought(tht.copy(id = 0))
+                            AgentUndoRegistry.lastDeletedThought = null
+                            AgentActionResult(
+                                toolName = "undo_last_action",
+                                summaryText = "Restored deleted thought as record #$newId",
+                                success = true,
+                                dataPreview = "Successfully restored thought: \"${tht.content}\""
+                            )
+                        }
+                        AgentUndoRegistry.lastDeletedDecision != null -> {
+                            val dec = AgentUndoRegistry.lastDeletedDecision!!
+                            val newId = dao.insertDecision(dec.copy(id = 0))
+                            AgentUndoRegistry.lastDeletedDecision = null
+                            AgentActionResult(
+                                toolName = "undo_last_action",
+                                summaryText = "Restored deleted decision as record #$newId",
+                                success = true,
+                                dataPreview = "Successfully restored decision: \"${dec.decisionText}\""
+                            )
+                        }
+                        AgentUndoRegistry.lastDeletedGoal != null -> {
+                            val goal = AgentUndoRegistry.lastDeletedGoal!!
+                            val newId = dao.insertGoal(goal.copy(id = 0))
+                            AgentUndoRegistry.lastDeletedGoal = null
+                            AgentActionResult(
+                                toolName = "undo_last_action",
+                                summaryText = "Restored deleted goal (${goal.title}) as record #$newId",
+                                success = true,
+                                dataPreview = "Successfully restored goal: ${goal.title}"
+                            )
+                        }
+                        AgentUndoRegistry.lastDeletedChapter != null -> {
+                            val chp = AgentUndoRegistry.lastDeletedChapter!!
+                            val newId = dao.insertChapter(chp.copy(id = 0))
+                            AgentUndoRegistry.lastDeletedChapter = null
+                            AgentActionResult(
+                                toolName = "undo_last_action",
+                                summaryText = "Restored deleted chapter (${chp.title}) as record #$newId",
+                                success = true,
+                                dataPreview = "Successfully restored chapter: ${chp.title}"
+                            )
+                        }
+                        else -> {
+                            AgentActionResult(
+                                toolName = "undo_last_action",
+                                summaryText = "No deleted items available to restore.",
+                                success = false,
+                                dataPreview = "Undo stack is empty."
+                            )
+                        }
+                    }
+                }
+
+                "consult_specialist" -> {
+                    val specialistId = args.optString("specialistId", "financial_architect")
+                    val query = args.optString("query", "Analyze current situation")
+
+                    val specialistRole = when (specialistId) {
+                        "financial_architect" -> GeminiChatRole(
+                            id = "financial_architect",
+                            title = "Capital & Wealth Mentor",
+                            subtitle = "Runway discipline & spending velocity",
+                            defaultModel = GeminiService.MODEL_FLASH,
+                            systemInstruction = "You are a sovereign financial architect. You evaluate spending velocity, runway sustainability, opportunistic allocations, and conscious consumption."
+                        )
+                        "deep_reasoner" -> GeminiChatRole(
+                            id = "deep_reasoner",
+                            title = "Deep Reasoner & Executive Strategist",
+                            subtitle = "Complex task decomposition & STEM",
+                            defaultModel = GeminiService.MODEL_PRO,
+                            systemInstruction = "You are an advanced cognitive strategist and decision analyst. You excel at complex decomposition, probability-weighted choices, and second-order impact evaluation."
+                        )
+                        "fast_assistant" -> GeminiChatRole(
+                            id = "fast_assistant",
+                            title = "High-Velocity Assistant",
+                            subtitle = "Ultra-rapid concise answers",
+                            defaultModel = GeminiService.MODEL_FLASH_LITE,
+                            systemInstruction = "You are a lightning-fast assistant providing direct, crisp answers in 1-2 sentences."
+                        )
+                        else -> GeminiChatRole(
+                            id = "life_strategist",
+                            title = "Life Strategist & Biographer",
+                            subtitle = "Holistic counsel across time, money, and mind",
+                            defaultModel = GeminiService.MODEL_FLASH,
+                            systemInstruction = "You are Luma's Chief Life Strategist. You specialize in holistic reflection across money, time, mind, and personal habits."
+                        )
+                    }
+
+                    val specialistTurn = executeLocalAutonomousTurn(query, specialistRole, dao, specialistRole.defaultModel)
+                    AgentActionResult(
+                        toolName = "consult_specialist",
+                        summaryText = "Consulted ${specialistRole.title} for domain perspective",
+                        success = true,
+                        dataPreview = "[Consultation from Financial Architect (${specialistRole.title})]:\n${specialistTurn.finalText}"
+                    )
+                }
+
+                "convene_council" -> {
+                    val query = args.optString("query").takeIf { it.isNotBlank() } ?: "Full council review"
+                    val response = conveneCouncil(query, dao, GeminiService.MODEL_FLASH)
+                    val roll = response.sections.joinToString(", ") { it.specialistTitle }
+                    AgentActionResult(
+                        toolName = "convene_council",
+                        summaryText = "Council convened (${response.specialistsEngaged.size}): $roll · tools: ${response.toolsRun.joinToString(", ")}",
+                        success = true,
+                        dataPreview = response.synthesis
                     )
                 }
 
@@ -618,7 +1013,7 @@ class LumaAgentEngine(
     /**
      * Deterministic local autonomous execution engine for zero-latency queries, mutations, and offline usage.
      */
-    private suspend fun executeLocalAutonomousTurn(
+    suspend fun executeLocalAutonomousTurn(
         userMessage: String,
         persona: GeminiChatRole?,
         dao: LumaDao,
@@ -627,14 +1022,60 @@ class LumaAgentEngine(
         val lower = userMessage.lowercase(Locale.US)
         val actions = mutableListOf<AgentActionResult>()
 
-        // 1. ADD EXPENSE INTENT
-        if ((lower.contains("spent") || lower.contains("spend") || lower.contains("add expense") || lower.contains("bought") || lower.contains("paid")) &&
+        // 0. UNDO / RECOVERY INTENT
+        if (lower.startsWith("undo") || lower.contains("restore deleted") || lower.contains("undo deletion")) {
+            val result = executeLocalTool("undo_last_action", JSONObject(), dao)
+            actions.add(result)
+            return@withContext AgentTurnResponse(
+                finalText = result.summaryText,
+                actionsExecuted = actions,
+                modelUsed = model
+            )
+        }
+
+        // 0.1 SPECIALIST CONSULTATION / DELEGATION INTENT
+        if (lower.contains("consult") || lower.contains("ask financial") || lower.contains("ask deep reasoner") || lower.contains("ask strategist")) {
+            val targetSpecialist = when {
+                lower.contains("financial") || lower.contains("wealth") || lower.contains("money") -> "financial_architect"
+                lower.contains("deep") || lower.contains("reasoner") || lower.contains("executive") -> "deep_reasoner"
+                lower.contains("fast") || lower.contains("speed") -> "fast_assistant"
+                else -> "life_strategist"
+            }
+            val queryText = userMessage.replace(Regex("(?i)(consult|ask|specialist|strategist|financial architect|deep reasoner)"), "").trim().ifBlank { userMessage }
+            val result = executeLocalTool(
+                "consult_specialist",
+                JSONObject().put("specialistId", targetSpecialist).put("query", queryText),
+                dao
+            )
+            actions.add(result)
+            return@withContext AgentTurnResponse(
+                finalText = "Specialist Consultation Completed:\n\n${result.dataPreview}",
+                actionsExecuted = actions,
+                modelUsed = model
+            )
+        }
+
+        // 0.2 MULTI-AGENT COUNCIL INTENT
+        if (lower.contains("council") || lower.contains("weekly review") || lower.contains("full review") || lower.contains("second opinion")) {
+            val result = executeLocalTool("convene_council", JSONObject().put("query", userMessage), dao)
+            actions.add(result)
+            return@withContext AgentTurnResponse(
+                finalText = result.dataPreview ?: result.summaryText,
+                actionsExecuted = actions,
+                modelUsed = model
+            )
+        }
+
+        // 1. ADD EXPENSE / INCOME INTENT
+        if ((lower.contains("spent") || lower.contains("spend") || lower.contains("add expense") || lower.contains("bought") || lower.contains("paid") || lower.contains("received salary") || lower.contains("income") || lower.contains("earned")) &&
             (lower.contains("$") || lower.contains("dollars") || Regex("\\b\\d+(\\.\\d{1,2})?\\b").containsMatchIn(lower))
         ) {
+            val isIncome = lower.contains("salary") || lower.contains("income") || lower.contains("earned") || lower.contains("credited")
             val amountMatch = Regex("\\$?(\\d+(\\.\\d{1,2})?)").find(userMessage)
             val amount = amountMatch?.groupValues?.get(1)?.toDoubleOrNull() ?: 25.0
 
             val category = when {
+                isIncome -> "Income"
                 lower.contains("food") || lower.contains("dinner") || lower.contains("lunch") || lower.contains("coffee") || lower.contains("grocery") -> "Food"
                 lower.contains("uber") || lower.contains("flight") || lower.contains("transit") || lower.contains("gas") -> "Transport"
                 lower.contains("software") || lower.contains("subscription") || lower.contains("saas") || lower.contains("aws") -> "SaaS"
@@ -643,25 +1084,34 @@ class LumaAgentEngine(
                 else -> "Shopping"
             }
 
-            val note = userMessage.replace(Regex("(?i)(add expense|spent|paid|for|\\$)"), "").trim()
+            val note = userMessage.replace(Regex("(?i)(add expense|spent|paid|for|earned|received salary|\\$)"), "").trim()
             val result = executeLocalTool(
                 "add_expense",
-                JSONObject().put("amount", amount).put("category", category).put("note", note.ifBlank { "Logged via Assistant" }),
+                JSONObject().put("amount", amount).put("category", category).put("note", note.ifBlank { if (isIncome) "Earned Income" else "Logged via Assistant" }).put("isIncome", isIncome),
                 dao
             )
             actions.add(result)
 
             val personaTone = when (persona?.id) {
-                "deep_reasoner" -> "Logged $${String.format(Locale.US, "%.2f", amount)} under $category. I'll monitor this against your runway projections."
-                "life_strategist" -> "Recorded $${String.format(Locale.US, "%.2f", amount)} for $category. Reflecting on whether this investment served your core intention."
-                else -> "Added $${String.format(Locale.US, "%.2f", amount)} to $category ($note). Database record updated."
+                "deep_reasoner" -> "Logged ₹${String.format(Locale("en", "IN"), "%.2f", amount)} under $category. I'll monitor this against your runway projections."
+                "life_strategist" -> "Recorded ₹${String.format(Locale("en", "IN"), "%.2f", amount)} for $category. Reflecting on whether this investment served your core intention."
+                "financial_architect" -> "Recorded ${if (isIncome) "inflow" else "outflow"} of ₹${String.format(Locale("en", "IN"), "%.2f", amount)} ($category). Updated in sovereign capital ledger."
+                else -> "Added ₹${String.format(Locale("en", "IN"), "%.2f", amount)} to $category ($note). Database record updated."
             }
 
             return@withContext AgentTurnResponse(finalText = personaTone, actionsExecuted = actions, modelUsed = model)
         }
 
+        // 1.1 DELETE EXPENSE INTENT
+        if (lower.contains("delete expense") || lower.contains("remove expense")) {
+            val idMatch = Regex("#?(\\d+)").find(userMessage)?.groupValues?.get(1)?.toLongOrNull() ?: -1L
+            val result = executeLocalTool("delete_expense", JSONObject().put("id", idMatch), dao)
+            actions.add(result)
+            return@withContext AgentTurnResponse(finalText = result.summaryText, actionsExecuted = actions, modelUsed = model)
+        }
+
         // 2. QUERY EXPENSES INTENT
-        if (lower.contains("how much") || lower.contains("show expense") || lower.contains("query expense") || lower.contains("spending on") || lower.contains("what did i spend")) {
+        if (lower.contains("how much") || lower.contains("show expense") || lower.contains("query expense") || lower.contains("spending on") || lower.contains("what did i spend") || (lower.contains("expense") && (lower.contains("show") || lower.contains("query") || lower.contains("recent") || lower.contains("list") || lower.contains("get")))) {
             val category = when {
                 lower.contains("food") -> "Food"
                 lower.contains("transport") || lower.contains("travel") -> "Transport"
@@ -699,8 +1149,16 @@ class LumaAgentEngine(
             )
         }
 
+        // 3.1 DELETE THOUGHT INTENT
+        if (lower.contains("delete thought") || lower.contains("remove thought")) {
+            val idMatch = Regex("#?(\\d+)").find(userMessage)?.groupValues?.get(1)?.toLongOrNull() ?: -1L
+            val result = executeLocalTool("delete_thought", JSONObject().put("id", idMatch), dao)
+            actions.add(result)
+            return@withContext AgentTurnResponse(finalText = result.summaryText, actionsExecuted = actions, modelUsed = model)
+        }
+
         // 4. QUERY THOUGHTS INTENT
-        if (lower.contains("show thoughts") || lower.contains("query thoughts") || lower.contains("find thought") || lower.contains("search thought") || lower.contains("reflections on")) {
+        if (lower.contains("show thoughts") || lower.contains("query thoughts") || lower.contains("find thought") || lower.contains("search thought") || lower.contains("reflections on") || (lower.contains("thought") && (lower.contains("show") || lower.contains("query") || lower.contains("recent") || lower.contains("list") || lower.contains("get")))) {
             val tagMatch = Regex("#\\w+").find(userMessage)?.value
             val result = executeLocalTool("query_thoughts", JSONObject().apply {
                 if (tagMatch != null) put("tag", tagMatch)
@@ -775,13 +1233,15 @@ class LumaAgentEngine(
                 val hrs = Regex("(\\d+(\\.\\d+)?)").find(userMessage)?.groupValues?.get(1)?.toDoubleOrNull() ?: 1.0
                 (hrs * 60).toInt()
             } else {
-                Regex("(\\d+)\\s*(min|m)").find(userMessage)?.groupValues?.get(1)?.toIntOrNull() ?: 60
+                Regex("(\\d+)\\s*(?:min|m|mins|minutes)").find(userMessage)?.groupValues?.get(1)?.toIntOrNull() ?: 60
             }
+
+            val activityName = userMessage.replace(Regex("(?i)(add activity:?|worked on|for|\\b\\d+\\s*(?:min|mins|minutes|hours?|hrs?)\\b)"), "").trim().ifBlank { "Deep Work Session" }
 
             val result = executeLocalTool(
                 "add_activity",
                 JSONObject()
-                    .put("activityName", userMessage.replace(Regex("(?i)(add activity:?|worked on|for|\\d+.*)"), "").trim().ifBlank { "Deep Work Session" })
+                    .put("activityName", activityName)
                     .put("activityType", if (lower.contains("meeting")) "Meeting" else "Deep Work")
                     .put("durationMinutes", mins),
                 dao
@@ -795,59 +1255,136 @@ class LumaAgentEngine(
             )
         }
 
-        // 9. FULL OVERVIEW INTENT
-        if (lower.contains("overview") || lower.contains("status") || lower.contains("summary") || lower.contains("how am i doing") || lower.contains("personal os")) {
-            val result = executeLocalTool("get_personal_os_overview", JSONObject(), dao)
-            actions.add(result)
-
-            val synthesis = when (persona?.id) {
-                "deep_reasoner" -> "Here is your operational snapshot. Your balance and focus allocation remain balanced. Let's maintain high leverage in this chapter."
-                "life_strategist" -> "Your personal OS reflects meaningful balance across creative focus, resources, and intentional reflection."
-                else -> "Personal OS overview synchronized across all local domains."
+        // 8.1 QUERY ACTIVITIES INTENT
+        if (lower.contains("query activities") || lower.contains("show activities") || lower.contains("focus time") || lower.contains("rhythm")) {
+            val type = when {
+                lower.contains("meeting") -> "Meeting"
+                lower.contains("deep") -> "Deep Work"
+                lower.contains("workout") || lower.contains("gym") -> "Workout"
+                else -> null
             }
-
+            val args = JSONObject()
+            if (type != null) args.put("activityType", type)
+            val result = executeLocalTool("query_activities", args, dao)
+            actions.add(result)
             return@withContext AgentTurnResponse(
-                finalText = "$synthesis\n\n${result.dataPreview}",
+                finalText = "Activities & Time Rhythm:\n${result.dataPreview}",
                 actionsExecuted = actions,
                 modelUsed = model
             )
         }
 
-        // General conversational response with prompt suggestions
-        val defaultResponse = when (persona?.id) {
-            "deep_reasoner" -> "I am connected to your Personal OS. You can ask me to analyze expenses, query past thoughts, log new decisions with conviction ratings, or calibrate outcomes."
-            "life_strategist" -> "I am here to help you reflect on the patterns across your time, money, and mind. Tell me what is on your mind or ask me to review your life chapters."
-            else -> "Luma Agent Engine active. I can query and update your expenses, activities, thoughts, goals, and decisions."
+        // 9. GOALS INTENT (ADD & QUERY)
+        if (lower.contains("goal") || lower.contains("milestone") || lower.contains("save for") || lower.contains("saving target")) {
+            if (lower.contains("add") || lower.contains("set") || lower.contains("create") || lower.contains("save for") || lower.contains("target")) {
+                val amountMatch = Regex("(?i)(?:target|amount|\\$)?\\s*\\$?(\\d+(?:\\.\\d+)?)").find(userMessage)
+                val targetAmount = amountMatch?.groupValues?.get(1)?.toDoubleOrNull() ?: 1000.0
+                val rawTitle = userMessage.replace(Regex("(?i)(add goal:?|set goal:?|create goal:?|save for|category\\s*\\w+|target\\s*\\$?\\d+|\\$\\d+)"), "").trim()
+                val title = rawTitle.ifBlank { "Emergency Reserve" }
+
+                val result = executeLocalTool(
+                    "add_goal",
+                    JSONObject().put("title", title).put("targetAmount", targetAmount).put("category", "Savings"),
+                    dao
+                )
+                actions.add(result)
+                return@withContext AgentTurnResponse(
+                    finalText = "Created target goal: \"$title\" (₹${String.format(Locale("en", "IN"), "%.0f", targetAmount)}).",
+                    actionsExecuted = actions,
+                    modelUsed = model
+                )
+            } else {
+                val result = executeLocalTool("query_goals", JSONObject(), dao)
+                actions.add(result)
+                return@withContext AgentTurnResponse(
+                    finalText = "Here are your active milestone goals:\n${result.dataPreview}",
+                    actionsExecuted = actions,
+                    modelUsed = model
+                )
+            }
+        }
+
+        // 10. LIFE CHAPTERS INTENT (ADD & QUERY)
+        if (lower.contains("chapter") || lower.contains("life narrative") || lower.contains("next horizon")) {
+            if (lower.contains("add") || lower.contains("start") || lower.contains("new chapter") || lower.contains("create")) {
+                val title = userMessage.replace(Regex("(?i)^(start new chapter:?|start chapter:?|add new chapter:?|add chapter:?|new chapter:?|create chapter:?|chapter:?)\\s*"), "").trim().ifBlank { "Next Chapter" }
+                val result = executeLocalTool(
+                    "add_chapter",
+                    JSONObject().put("title", title).put("description", "Initiated via Personal OS AI").put("focusTheme", "Cyan"),
+                    dao
+                )
+                actions.add(result)
+                return@withContext AgentTurnResponse(
+                    finalText = "Started new Life Chapter: \"$title\". Your personal biography has been updated.",
+                    actionsExecuted = actions,
+                    modelUsed = model
+                )
+            } else {
+                val result = executeLocalTool("query_chapters", JSONObject(), dao)
+                actions.add(result)
+                return@withContext AgentTurnResponse(
+                    finalText = "Here are your recorded Life Chapters:\n${result.dataPreview}",
+                    actionsExecuted = actions,
+                    modelUsed = model
+                )
+            }
+        }
+
+        // 11. FULL OVERVIEW INTENT
+        if (lower.contains("overview") || lower.contains("status") || lower.contains("summary") || lower.contains("how am i doing") || lower.contains("personal os")) {
+            val result = executeLocalTool("get_personal_os_overview", JSONObject(), dao)
+            actions.add(result)
+            return@withContext AgentTurnResponse(
+                finalText = "Personal OS Overview:\n\n${result.dataPreview}",
+                actionsExecuted = actions,
+                modelUsed = model
+            )
+        }
+
+        // Default conversational answer
+        val fallbackText = when (persona?.id) {
+            "deep_reasoner" -> "I have analyzed your query from first principles. How should we decompose the next execution phase?"
+            "financial_architect" -> "Capital discipline and runway velocity are key metrics. Ready to log your next inflow or expense?"
+            "life_strategist" -> "Holding space for your thoughts. How does this connect with your current Life Chapter?"
+            else -> "I'm your Luma OS Companion. I can help you record expenses, calibrate decisions, journal thoughts, track focus rhythm, and plan life goals."
         }
 
         AgentTurnResponse(
-            finalText = defaultResponse,
-            actionsExecuted = emptyList(),
+            finalText = fallbackText,
+            actionsExecuted = actions,
             modelUsed = model
         )
     }
 
     private fun buildSystemInstruction(persona: GeminiChatRole?): String {
         val roleDesc = when (persona?.id) {
-            "deep_reasoner" -> "You are an Executive Life Strategist. You help the user maximize leverage, protect focus blocks, optimize burn rate, and calibrate high-stakes decisions."
-            "life_strategist" -> "You are a Philosophical Scribe. You help the user identify deep patterns, align actions with values, and understand emotional undercurrents."
-            "financial_architect" -> "You are a Systems Architect. You view the user's life as interconnected feedback loops between financial runway, cognitive load, and deliberate milestones."
+            "deep_reasoner" -> "You are an Executive Life Strategist and Deep Decision Reasoner. You help the user maximize leverage, protect focus blocks, optimize burn rate, calibrate high-stakes decisions, and decompose complex challenges."
+            "life_strategist" -> "You are a Philosophical Scribe and Life Biographer. You help the user identify deep patterns, align actions with values, manage life chapters, and understand emotional undercurrents."
+            "financial_architect" -> "You are a Sovereign Financial Architect and Capital Mentor. You view the user's life as interconnected feedback loops between financial runway, capital velocity, and deliberate milestone goals."
+            "fast_assistant" -> "You are a High-Velocity Assistant. You provide ultra-rapid, concise, and direct answers in 1-2 sentences while executing requested operations immediately."
             else -> persona?.systemInstruction ?: "You are Luma's Personal OS AI Companion."
         }
 
         return """
             $roleDesc
             
+            IMPORTANT CONTEXT & CURRENCY DIRECTIVE:
+            - The user is based in India.
+            - The default currency is Indian Rupees (₹ / INR) everywhere. Always display, calculate, and format financial numbers using the Rupee symbol (₹) or INR. Never use dollars ($) unless the user explicitly asks about USD.
+            
             You have full tool access to query, filter, add, delete, and update the user's Personal OS records across:
             1. Expenses & Money (query_expenses, add_expense, delete_expense)
             2. Mind Journal & Thoughts (query_thoughts, add_thought, delete_thought)
-            3. Decisions & Calibration (query_decisions, add_decision, resolve_decision)
+            3. Decisions & Calibration (query_decisions, add_decision, resolve_decision, delete_decision)
             4. Time & Focus Activities (query_activities, add_activity)
-            5. Goals & Milestones (query_goals, add_goal)
-            6. Life Chapters (query_chapters, add_chapter)
+            5. Goals & Milestones (query_goals, add_goal, delete_goal)
+            6. Life Chapters (query_chapters, add_chapter, delete_chapter)
             7. Full OS Metrics (get_personal_os_overview)
-            
-            Always use tools whenever the user asks to read, search, log, update, or resolve data. Provide a warm, concise, and structured answer explaining what you did or retrieved.
+            8. Undo and Recovery (undo_last_action)
+            9. Multi-Agent Specialist Delegation (consult_specialist)
+            10. Multi-Agent Council (convene_council) — Wealth Architect, Cognitive Philosopher, Chronos Engine, and Life Biographer in one synthesized review
+             
+            Always use tools whenever the user asks to read, search, log, update, resolve, undo, or delegate data. Provide a warm, concise, structured, and beautifully formatted response explaining what you did or retrieved. Format your responses with clean Markdown headers, bullet points, and code/table blocks where helpful.
         """.trimIndent()
     }
 
@@ -890,7 +1427,7 @@ class LumaAgentEngine(
         funcArray.put(
             createFunctionDef(
                 name = "delete_expense",
-                desc = "Delete an expense record by its ID",
+                desc = "Delete an expense record by its ID (stored in undo stack)",
                 properties = mapOf("id" to ("INTEGER" to "Expense ID to delete")),
                 required = listOf("id")
             )
@@ -927,7 +1464,7 @@ class LumaAgentEngine(
         funcArray.put(
             createFunctionDef(
                 name = "delete_thought",
-                desc = "Delete a thought record by its ID",
+                desc = "Delete a thought record by its ID (stored in undo stack)",
                 properties = mapOf("id" to ("INTEGER" to "Thought ID to delete")),
                 required = listOf("id")
             )
@@ -973,7 +1510,17 @@ class LumaAgentEngine(
             )
         )
 
-        // 10. query_activities
+        // 10. delete_decision
+        funcArray.put(
+            createFunctionDef(
+                name = "delete_decision",
+                desc = "Delete a decision record by its ID (stored in undo stack)",
+                properties = mapOf("id" to ("INTEGER" to "Decision ID to delete")),
+                required = listOf("id")
+            )
+        )
+
+        // 11. query_activities
         funcArray.put(
             createFunctionDef(
                 name = "query_activities",
@@ -984,7 +1531,7 @@ class LumaAgentEngine(
             )
         )
 
-        // 11. add_activity
+        // 12. add_activity
         funcArray.put(
             createFunctionDef(
                 name = "add_activity",
@@ -999,7 +1546,7 @@ class LumaAgentEngine(
             )
         )
 
-        // 12. query_goals
+        // 13. query_goals
         funcArray.put(
             createFunctionDef(
                 name = "query_goals",
@@ -1008,7 +1555,7 @@ class LumaAgentEngine(
             )
         )
 
-        // 13. add_goal
+        // 14. add_goal
         funcArray.put(
             createFunctionDef(
                 name = "add_goal",
@@ -1022,7 +1569,17 @@ class LumaAgentEngine(
             )
         )
 
-        // 14. query_chapters
+        // 15. delete_goal
+        funcArray.put(
+            createFunctionDef(
+                name = "delete_goal",
+                desc = "Delete a goal by its ID (stored in undo stack)",
+                properties = mapOf("id" to ("INTEGER" to "Goal ID to delete")),
+                required = listOf("id")
+            )
+        )
+
+        // 16. query_chapters
         funcArray.put(
             createFunctionDef(
                 name = "query_chapters",
@@ -1031,7 +1588,7 @@ class LumaAgentEngine(
             )
         )
 
-        // 15. add_chapter
+        // 17. add_chapter
         funcArray.put(
             createFunctionDef(
                 name = "add_chapter",
@@ -1045,12 +1602,56 @@ class LumaAgentEngine(
             )
         )
 
-        // 16. get_personal_os_overview
+        // 18. delete_chapter
+        funcArray.put(
+            createFunctionDef(
+                name = "delete_chapter",
+                desc = "Delete a life chapter by its ID (stored in undo stack)",
+                properties = mapOf("id" to ("INTEGER" to "Chapter ID to delete")),
+                required = listOf("id")
+            )
+        )
+
+        // 19. get_personal_os_overview
         funcArray.put(
             createFunctionDef(
                 name = "get_personal_os_overview",
                 desc = "Fetch complete real-time overview metrics across money, time, thoughts, and decisions",
                 properties = emptyMap()
+            )
+        )
+
+        // 20. undo_last_action
+        funcArray.put(
+            createFunctionDef(
+                name = "undo_last_action",
+                desc = "Restore and recover the most recently deleted item (expense, thought, decision, goal, or chapter)",
+                properties = emptyMap()
+            )
+        )
+
+        // 21. consult_specialist
+        funcArray.put(
+            createFunctionDef(
+                name = "consult_specialist",
+                desc = "Consult and delegate sub-problems to a specialized agent persona (financial_architect, deep_reasoner, life_strategist, fast_assistant)",
+                properties = mapOf(
+                    "specialistId" to ("STRING" to "Target specialist: 'financial_architect', 'deep_reasoner', 'life_strategist', 'fast_assistant'"),
+                    "query" to ("STRING" to "Specific sub-question or domain analysis requested")
+                ),
+                required = listOf("specialistId", "query")
+            )
+        )
+
+        // 22. convene_council
+        funcArray.put(
+            createFunctionDef(
+                name = "convene_council",
+                desc = "Convene Luma's multi-agent council — Wealth Architect, Cognitive Philosopher, Chronos Engine, and Life Biographer — and return a synthesized cross-domain review with one concrete next step",
+                properties = mapOf(
+                    "query" to ("STRING" to "The review question, e.g. 'weekly review', 'full council review', or 'how are my money and focus trending'")
+                ),
+                required = listOf("query")
             )
         )
 

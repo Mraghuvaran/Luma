@@ -1,6 +1,10 @@
 package com.example.ui.screens.dialogs
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -60,6 +64,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.example.data.model.ConnectedSourceEntity
 import com.example.ui.components.LumaButton
 import com.example.ui.theme.EditorialMonoNumberStyle
@@ -98,6 +103,7 @@ fun IntegrationsHubDialog(
     onOpenConsentDetail: (ConnectedSourceEntity) -> Unit,
     onSyncAll: () -> Unit,
     onSyncSingle: (String) -> Unit,
+    onScanDevice: (String, (Int, String) -> Unit) -> Unit,
     onIngestBankSms: (String, (Boolean, String) -> Unit) -> Unit,
     onIngestCalendarEvent: (String, Int, String, (Boolean, String) -> Unit) -> Unit,
     onIngestWorkSignal: (String, String, Int, Boolean, (Boolean, String) -> Unit) -> Unit,
@@ -123,6 +129,58 @@ fun IntegrationsHubDialog(
     var calPlatform by remember { mutableStateOf("Google Calendar") }
 
     var lastActionResult by remember { mutableStateOf<String?>(null) }
+    var deviceScanNotices by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+
+    val handleScanResult: (String, Int, String) -> Unit = { sourceId, imported, message ->
+        deviceScanNotices = deviceScanNotices + (sourceId to message)
+        lastActionResult = message
+        Toast.makeText(
+            context,
+            if (imported > 0) "$imported imported from device" else message,
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    val calendarPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            onScanDevice("calendar") { imported, message -> handleScanResult("calendar", imported, message) }
+        } else {
+            Toast.makeText(
+                context,
+                "Calendar access stays off — paste events manually instead.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    val smsPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            onScanDevice("sms_expenses") { imported, message -> handleScanResult("sms_expenses", imported, message) }
+        } else {
+            Toast.makeText(
+                context,
+                "Message access stays off — paste bank alerts manually instead.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    // Honest permission flow: scan immediately if already granted, otherwise ask first.
+    val requestDeviceScan: (String) -> Unit = { sourceId ->
+        val permission =
+            if (sourceId == "calendar") Manifest.permission.READ_CALENDAR else Manifest.permission.READ_SMS
+        val launcher =
+            if (sourceId == "calendar") calendarPermissionLauncher else smsPermissionLauncher
+        if (ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED) {
+            onScanDevice(sourceId) { imported, message -> handleScanResult(sourceId, imported, message) }
+        } else {
+            launcher.launch(permission)
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -146,7 +204,7 @@ fun IntegrationsHubDialog(
             ) {
                 Column {
                     Text(
-                        text = "SOVEREIGN DATA CONDUITS",
+                        text = "ON-DEVICE CONDUITS",
                         style = MaterialTheme.typography.labelSmall,
                         color = LumaCyan,
                         fontWeight = FontWeight.Bold,
@@ -269,13 +327,21 @@ fun IntegrationsHubDialog(
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 uiState.sources.forEach { source ->
+                    val supportsDeviceScan =
+                        source.sourceId == "calendar" || source.sourceId == "sms_expenses"
                     ConduitCard(
                         source = source,
+                        scanNotice = deviceScanNotices[source.sourceId],
                         onToggle = { onToggleSource(source) },
                         onConfigure = { onOpenConsentDetail(source) },
                         onSync = {
                             onSyncSingle(source.sourceId)
                             Toast.makeText(context, "${source.displayName} refreshed", Toast.LENGTH_SHORT).show()
+                        },
+                        onScanDevice = if (supportsDeviceScan) {
+                            { requestDeviceScan(source.sourceId) }
+                        } else {
+                            null
                         }
                     )
                 }
@@ -466,9 +532,11 @@ fun IntegrationsHubDialog(
 @Composable
 private fun ConduitCard(
     source: ConnectedSourceEntity,
+    scanNotice: String?,
     onToggle: () -> Unit,
     onConfigure: () -> Unit,
-    onSync: () -> Unit
+    onSync: () -> Unit,
+    onScanDevice: (() -> Unit)?
 ) {
     val icon = when (source.sourceId) {
         "calendar" -> Icons.Default.CalendarMonth
@@ -491,6 +559,8 @@ private fun ConduitCard(
     val timeFormatted = remember(source.lastSyncTimestamp) {
         SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(source.lastSyncTimestamp))
     }
+
+    val description = conduitDescription(source)
 
     Box(
         modifier = Modifier
@@ -558,12 +628,31 @@ private fun ConduitCard(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = source.description,
+                text = description,
                 style = MaterialTheme.typography.bodySmall,
                 color = LumaTextSecondary,
                 fontSize = 12.sp,
                 lineHeight = 16.sp
             )
+
+            if (scanNotice != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = LumaMint,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = scanNotice,
+                        fontSize = 10.sp,
+                        color = LumaMint,
+                        lineHeight = 14.sp
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(10.dp))
 
@@ -579,7 +668,19 @@ private fun ConduitCard(
                 )
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (source.isConnected) {
+                    if (onScanDevice != null && source.isConnected) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(LumaSurfaceElevated)
+                                .border(1.dp, LumaBorderSubtle, RoundedCornerShape(6.dp))
+                                .clickable(onClick = onScanDevice)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .testTag("scan_device_${source.sourceId}")
+                        ) {
+                            Text(text = "Scan device now", fontSize = 11.sp, color = LumaCyan, fontWeight = FontWeight.Medium)
+                        }
+                    } else if (source.isConnected) {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
@@ -606,6 +707,13 @@ private fun ConduitCard(
             }
         }
     }
+}
+
+private fun conduitDescription(source: ConnectedSourceEntity): String = when (source.sourceId) {
+    "teams" -> "No system API on Android. Paste meeting notes below to record the time."
+    "slack" -> "No system API on Android. Paste threads or huddle notes below to record the time."
+    "notes_app" -> "No system API on Android. Paste note text below to capture thoughts and decisions."
+    else -> source.description
 }
 
 // =========================================================================
@@ -674,8 +782,8 @@ private fun SandboxSmsSection(
             PresetChip("Starbucks ₹1,200 (UPI)") {
                 onSelectPreset("Acct XX1092 debited INR 1,200.00 for Starbucks UPI:9384920 on 18-Sep.")
             }
-            PresetChip("Sweetgreen $24.50 (Chase)") {
-                onSelectPreset("USD 24.50 charged on Chase Sapphire at Sweetgreen on 17-Sep.")
+            PresetChip("Zomato ₹320 (GPay)") {
+                onSelectPreset("Paid Rs 320.00 to Zomato via GPay ref 91823.")
             }
             PresetChip("Amazon ₹3,499 (Card)") {
                 onSelectPreset("Paid Rs 3,499 for Ergonomic Supplies on Amazon via Card ref 1092.")
@@ -838,6 +946,16 @@ private fun SandboxCalendarWorkSection(
                     )
                 }
             }
+        }
+
+        if (platform == "Microsoft Teams" || platform == "Slack") {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "No system API on Android — this logs a manual entry. Paste the call title and choose its duration.",
+                fontSize = 10.sp,
+                color = LumaTextMuted,
+                lineHeight = 14.sp
+            )
         }
 
         Spacer(modifier = Modifier.height(10.dp))

@@ -87,6 +87,8 @@ fun MindScreen(
     onOpenAddDecision: () -> Unit,
     onResolveDecision: (id: Long, actualOutcome: String, reflectionText: String) -> Unit,
     onOpenIntegrationsHub: () -> Unit = {},
+    onInspectThought: ((ThoughtEntity) -> Unit)? = null,
+    onInspectDecision: ((DecisionEntity) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var selectedMindTab by remember { mutableIntStateOf(0) } // 0 = Thoughts, 1 = Decisions
@@ -271,7 +273,10 @@ fun MindScreen(
             }
 
             items(uiState.thoughts, key = { it.id }) { thought ->
-                ThoughtCard(thought = thought)
+                ThoughtCard(
+                    thought = thought,
+                    onClick = { onInspectThought?.invoke(thought) }
+                )
             }
 
         } else {
@@ -292,7 +297,8 @@ fun MindScreen(
             items(uiState.decisions, key = { it.id }) { decision ->
                 DecisionCard(
                     decision = decision,
-                    onResolveClick = { decisionToResolve = decision }
+                    onResolveClick = { decisionToResolve = decision },
+                    onCardClick = { onInspectDecision?.invoke(decision) }
                 )
             }
         }
@@ -338,9 +344,18 @@ private fun MindTabPill(
 }
 
 @Composable
-private fun ThoughtCard(thought: ThoughtEntity) {
+private fun ThoughtCard(
+    thought: ThoughtEntity,
+    onClick: (() -> Unit)? = null
+) {
     val dateFormat = SimpleDateFormat("MMM d, yyyy · h:mm a", Locale.getDefault())
     val formattedDate = dateFormat.format(Date(thought.timestamp))
+
+    val clickMod = if (onClick != null) {
+        Modifier.clickable(onClick = onClick)
+    } else {
+        Modifier
+    }
 
     Box(
         modifier = Modifier
@@ -348,6 +363,7 @@ private fun ThoughtCard(thought: ThoughtEntity) {
             .clip(RoundedCornerShape(18.dp))
             .background(LumaSurface)
             .border(1.dp, LumaBorderSubtle, RoundedCornerShape(18.dp))
+            .then(clickMod)
             .padding(16.dp)
             .testTag("thought_card_${thought.id}")
     ) {
@@ -405,8 +421,15 @@ private fun ThoughtCard(thought: ThoughtEntity) {
 @Composable
 private fun DecisionCard(
     decision: DecisionEntity,
-    onResolveClick: () -> Unit
+    onResolveClick: () -> Unit,
+    onCardClick: (() -> Unit)? = null
 ) {
+    val clickMod = if (onCardClick != null) {
+        Modifier.clickable(onClick = onCardClick)
+    } else {
+        Modifier
+    }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -417,6 +440,7 @@ private fun DecisionCard(
                 if (decision.isResolved) LumaMint.copy(alpha = 0.35f) else LumaCoral.copy(alpha = 0.35f),
                 RoundedCornerShape(20.dp)
             )
+            .then(clickMod)
             .padding(18.dp)
             .testTag("decision_card_${decision.id}")
     ) {

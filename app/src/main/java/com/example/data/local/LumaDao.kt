@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import com.example.data.model.ConnectedSourceEntity
 import com.example.data.model.DailyPatternEntity
@@ -208,4 +209,59 @@ interface LumaDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAllChapters(chapters: List<LifeChapterEntity>)
+
+    @Update
+    suspend fun updateExpense(expense: ExpenseEntity)
+
+    @Update
+    suspend fun updateActivity(activity: TimeActivityEntity)
+
+    @Query("SELECT * FROM time_activities WHERE id = :id LIMIT 1")
+    suspend fun getActivityById(id: Long): TimeActivityEntity?
+
+    @Query("DELETE FROM time_activities WHERE id = :id")
+    suspend fun deleteActivityById(id: Long): Int
+
+    @Update
+    suspend fun updateChapter(chapter: LifeChapterEntity)
+
+    @Update
+    suspend fun updateThought(thought: ThoughtEntity)
+
+    // === CLEAR DATA / CLEAN APP ===
+    @Query("DELETE FROM expenses")
+    suspend fun clearAllExpenses()
+
+    @Query("DELETE FROM time_activities")
+    suspend fun clearAllActivities()
+
+    @Query("DELETE FROM thoughts")
+    suspend fun clearAllThoughts()
+
+    @Query("DELETE FROM goals")
+    suspend fun clearAllGoals()
+
+    @Query("DELETE FROM decisions")
+    suspend fun clearAllDecisions()
+
+    @Query("DELETE FROM pattern_insights")
+    suspend fun clearAllInsights()
+
+    @Query("DELETE FROM daily_patterns")
+    suspend fun clearAllDailyPatterns()
+
+    @Query("DELETE FROM life_chapters")
+    suspend fun clearAllChapters()
+
+    @Transaction
+    suspend fun clearAllUserData() {
+        clearAllExpenses()
+        clearAllActivities()
+        clearAllThoughts()
+        clearAllGoals()
+        clearAllDecisions()
+        clearAllInsights()
+        clearAllDailyPatterns()
+        clearAllChapters()
+    }
 }

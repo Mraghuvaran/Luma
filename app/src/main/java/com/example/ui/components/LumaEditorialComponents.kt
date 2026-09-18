@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.text.NumberFormat
 import com.example.data.model.ThoughtEntity
 import com.example.service.InputCategory
 import com.example.ui.theme.EditorialMonoFontFamily
@@ -293,7 +294,7 @@ fun EditorialLedgerRow(
                 }
             }
             Text(
-                text = "$sign$${String.format(Locale.US, "%.2f", amount)}",
+                text = "$sign₹${String.format(Locale("en", "IN"), "%.2f", amount)}",
                 style = TextStyle(
                     fontFamily = EditorialMonoFontFamily,
                     fontSize = 17.sp,
@@ -603,7 +604,7 @@ fun EditorialNaturalLanguageBar(
                     Box {
                         if (query.isEmpty()) {
                             Text(
-                                text = "Log expense, reflection, or goal (e.g., 'Spent $34 at Trader Joe's' or 'Save $5k for Japan')...",
+                                text = "Log expense, reflection, or goal (e.g., 'Spent ₹340 at Swiggy' or 'Save ₹50k for Trip')...",
                                 style = TextStyle(
                                     fontFamily = EditorialSansFontFamily,
                                     fontSize = 14.sp,
@@ -742,7 +743,7 @@ fun EditorialGoalProgressRow(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "$category · $${String.format(Locale.US, "%.0f", currentAmount)} of $${String.format(Locale.US, "%.0f", targetAmount)}",
+                    text = "$category · ₹${NumberFormat.getNumberInstance(Locale("en", "IN")).format(currentAmount.toInt())} of ₹${NumberFormat.getNumberInstance(Locale("en", "IN")).format(targetAmount.toInt())}",
                     style = TextStyle(
                         fontFamily = EditorialMonoFontFamily,
                         fontSize = 12.sp,

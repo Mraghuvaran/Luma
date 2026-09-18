@@ -200,9 +200,9 @@ class GeminiService(
 ) {
 
     companion object {
-        const val MODEL_NAME = "gemini-3.5-flash"
+        const val MODEL_NAME = "gemini-3.1-flash-lite"
         const val MODEL_PRO = "gemini-3.1-pro-preview"
-        const val MODEL_FLASH = "gemini-3.5-flash"
+        const val MODEL_FLASH = "gemini-3.1-flash-lite"
         const val MODEL_FLASH_LITE = "gemini-3.1-flash-lite"
         const val MODEL_TRANSCRIBE = "gemini-3.5-transcribe"
         const val MODEL_LIVE = "gemini-3.8-live"
