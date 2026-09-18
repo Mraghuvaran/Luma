@@ -1,0 +1,377 @@
+package com.example
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.LumaDatabase
+import com.example.data.model.ExpenseEntity
+import com.example.data.model.PatternInsightEntity
+import com.example.data.model.ThoughtEntity
+import com.example.data.model.TimeActivityEntity
+import com.example.service.CalendarSignal
+import com.example.service.ExpenseSignal
+import com.example.service.GeminiService
+import com.example.service.MessageSignal
+import com.example.service.MultiDomainSignalBundle
+import com.example.service.ThoughtSignal
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class ExampleRobolectricTest {
+
+  private lateinit var db: LumaDatabase
+
+  @Before
+  fun createDb() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    db = Room.inMemoryDatabaseBuilder(context, LumaDatabase::class.java)
+      .allowMainThreadQueries()
+      .build()
+  }
+
+  @After
+  fun closeDb() {
+    db.close()
+  }
+
+  @Test
+  fun `read string from context`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val appName = context.getString(R.string.app_name)
+    assertEquals("Luma", appName)
+  }
+
+  @Test
+  fun `insert and retrieve expense in room database`() = runBlocking {
+    val dao = db.lumaDao()
+    val expense = ExpenseEntity(
+      amount = 420.0,
+      category = "Food",
+      contextNote = "Dinner with team",
+      timestamp = System.currentTimeMillis(),
+      isIncome = false,
+      connectedSource = "Manual"
+    )
+    val id = dao.insertExpense(expense)
+    assertNotNull(id)
+
+    val list = dao.getAllExpenses().first()
+    assertEquals(1, list.size)
+    assertEquals(420.0, list[0].amount, 0.01)
+    assertEquals("Food", list[0].category)
+  }
+
+  @Test
+  fun `insight 4 layer model persistence and status update`() = runBlocking {
+    val dao = db.lumaDao()
+    val insight = PatternInsightEntity(
+      title = "Food spending rises on meeting-heavy days",
+      observation = "7 meeting-heavy days averaged ₹612 compared with ₹348",
+      pattern = "Food delivery frequency correlates with congested calendar blocks",
+      interpretation = "Fatigue steers lunch toward delivery",
+      optionalAction = "Protect 45-minute lunch buffer",
+      domain = "CrossDomain"
+    )
+    val id = dao.insertInsight(insight)
+    dao.updateInsightStatus(id, "SAVED")
+
+    val visible = dao.getVisibleInsights().first()
+    assertEquals(1, visible.size)
+    assertEquals("SAVED", visible[0].status)
+  }
+
+  @Test
+  fun `insert and retrieve life chapters`() = runBlocking {
+    val dao = db.lumaDao()
+    val chapter = com.example.data.model.LifeChapterEntity(
+      title = "Building Luma Personal OS",
+      description = "Creating a sovereign cognitive companion",
+      startDate = System.currentTimeMillis(),
+      endDate = null,
+      accentTone = "Cyan"
+    )
+    val id = dao.insertChapter(chapter)
+    assertNotNull(id)
+
+    val chapters = dao.getAllChapters().first()
+    assertEquals(1, chapters.size)
+    assertEquals("Building Luma Personal OS", chapters[0].title)
+  }
+
+  @Test
+  fun `insert and resolve decision for calibration loop`() = runBlocking {
+    val dao = db.lumaDao()
+    val decision = com.example.data.model.DecisionEntity(
+      decisionText = "Ship on-device generative mirror",
+      contextText = "Testing local latency",
+      whatIKnow = "Room DB is sub-10ms",
+      whatIDontKnow = "Memory overhead",
+      expectedOutcome = "Fluid 60fps renders",
+      confidencePercent = 85,
+      timestamp = System.currentTimeMillis(),
+      isResolved = false
+    )
+    val id = dao.insertDecision(decision)
+    assertNotNull(id)
+
+    val inserted = dao.getAllDecisions().first()[0]
+    dao.updateDecision(
+      inserted.copy(
+        isResolved = true,
+        actualOutcome = "Fluid 60fps animations verified",
+        reflectionText = "Confidence was calibrated accurately"
+      )
+    )
+
+    val resolved = dao.getAllDecisions().first()[0]
+    assertEquals(true, resolved.isResolved)
+    assertEquals("Fluid 60fps animations verified", resolved.actualOutcome)
+  }
+
+  @Test
+  fun `signal ingestion engine parses bank sms expenses accurately`() {
+    val sms = "Sent Rs 450.00 from HDFC Bank to Swiggy on 18-Sep-26 UPI ref 429381."
+    val result = com.example.data.ingestion.SignalIngestionEngine.parseBankSms(sms)
+
+    assertEquals(true, result.success)
+    val parsed = result.item
+    assertNotNull(parsed)
+    assertEquals(450.0, parsed!!.amount, 0.01)
+    assertEquals("Food", parsed.category)
+    assertEquals("Bank SMS (UPI)", parsed.connectedSource)
+    assert(parsed.contextNote.contains("Swiggy"))
+  }
+
+  @Test
+  fun `signal ingestion engine parses foreign and card transactions`() {
+    val chaseSms = "USD 24.50 charged on Chase Sapphire at Sweetgreen on 17-Sep."
+    val result = com.example.data.ingestion.SignalIngestionEngine.parseBankSms(chaseSms)
+
+    assertEquals(true, result.success)
+    val parsed = result.item
+    assertNotNull(parsed)
+    assertEquals(24.50, parsed!!.amount, 0.01)
+    assertEquals("Food", parsed.category)
+  }
+
+  @Test
+  fun `signal ingestion engine parses calendar and work signals`() {
+    val calResult = com.example.data.ingestion.SignalIngestionEngine.parseCalendarEvent(
+      title = "Systems Architecture Review",
+      durationMinutes = 60,
+      calendarSource = "Google Calendar"
+    )
+    assertEquals(true, calResult.success)
+    val cal = calResult.item!!
+    assertEquals("Deep Work", cal.activityType)
+    assertEquals(60, cal.durationMinutes)
+    assertEquals("Google Calendar", cal.connectedSource)
+
+    val teamsResult = com.example.data.ingestion.SignalIngestionEngine.parseWorkCollaborationSignal(
+      platform = "Microsoft Teams",
+      title = "Core Infra Standup Sync",
+      durationMinutes = 30,
+      isMeeting = true
+    )
+    assertEquals(true, teamsResult.success)
+    val teams = teamsResult.item!!
+    assertEquals("Meeting", teams.activityType)
+    assertEquals(30, teams.durationMinutes)
+    assertEquals("Microsoft Teams", teams.connectedSource)
+
+    val slackResult = com.example.data.ingestion.SignalIngestionEngine.parseWorkCollaborationSignal(
+      platform = "Slack",
+      title = "Async Release Thread",
+      durationMinutes = 20,
+      isMeeting = false
+    )
+    assertEquals(true, slackResult.success)
+    val slack = slackResult.item!!
+    assertEquals("Project", slack.activityType)
+    assertEquals("Slack", slack.connectedSource)
+  }
+
+  @Test
+  fun `signal ingestion engine parses markdown note with tags and decisions`() {
+    val note = """
+      Synthesized multi-domain telemetry models. #PersonalOS #Architecture #Idea
+      Decision: Commit to 100% on-device local SQLite without cloud dependencies.
+    """.trimIndent()
+
+    val result = com.example.data.ingestion.SignalIngestionEngine.parseNoteMarkdown(
+      title = "Personal OS Architecture Review",
+      content = note,
+      sourceApp = "Obsidian"
+    )
+
+    assertEquals(true, result.success)
+    val item = result.item!!
+    assertEquals("Idea", item.thought.thoughtType)
+    assert(item.thought.tags.contains("PersonalOS"))
+    assert(item.thought.tags.contains("Architecture"))
+    assertNotNull(item.extractedDecision)
+    assertEquals(
+      "Commit to 100% on-device local SQLite without cloud dependencies",
+      item.extractedDecision!!.decisionText
+    )
+  }
+
+  @Test
+  fun `gemini service initializes with correct model configuration`() {
+    val service = GeminiService()
+    assertEquals("gemini-3.5-flash", GeminiService.MODEL_NAME)
+    assertNotNull(service)
+  }
+
+  @Test
+  fun `gemini service extracts patterns from user-inputted thoughts and expenses`() = runBlocking {
+    val service = GeminiService()
+
+    val thoughts = listOf(
+      ThoughtEntity(
+        id = 1,
+        content = "Felt completely exhausted and stressed today from the major release deadline.",
+        thoughtType = "Reflection",
+        tags = "Work, Stress"
+      ),
+      ThoughtEntity(
+        id = 2,
+        content = "Late night work again, feeling tired but made progress.",
+        thoughtType = "Journal",
+        tags = "Work"
+      )
+    )
+
+    val expenses = listOf(
+      ExpenseEntity(
+        id = 1,
+        amount = 650.0,
+        category = "Food",
+        contextNote = "Late night takeout delivery",
+        connectedSource = "UPI"
+      ),
+      ExpenseEntity(
+        id = 2,
+        amount = 450.0,
+        category = "Food",
+        contextNote = "Coffee and pastry during deadline rush",
+        connectedSource = "Card"
+      )
+    )
+
+    val result = service.analyzeUserInputs(thoughts = thoughts, expenses = expenses)
+
+    assertEquals(true, result.isSuccess)
+    assert(result.patterns.isNotEmpty())
+    val pattern = result.patterns.first()
+    assertNotNull(pattern.title)
+    assertNotNull(pattern.observation)
+    assertNotNull(pattern.interpretation)
+    assertNotNull(pattern.optionalAction)
+
+    // Verify mapping to persistent Room entity
+    val entity = pattern.toPatternInsightEntity()
+    assertEquals("ACTIVE", entity.status)
+    assertEquals(pattern.title, entity.title)
+    assertEquals(pattern.observation, entity.observation)
+  }
+
+  @Test
+  fun `gemini service supports multi-domain signals including calendar and messaging`() = runBlocking {
+    val service = GeminiService()
+
+    val bundle = MultiDomainSignalBundle(
+      thoughts = listOf(
+        ThoughtSignal(content = "Need to rethink the local state engine architecture.", type = "Idea", tags = listOf("Architecture", "Build"))
+      ),
+      expenses = listOf(
+        ExpenseSignal(amount = 250.0, category = "Coffee", note = "Brainstorming cafe")
+      ),
+      calendarEvents = listOf(
+        CalendarSignal(title = "Weekly Architecture Sync", activityType = "Meeting", durationMinutes = 120, energyImpact = "Draining"),
+        CalendarSignal(title = "Offline Engine Implementation", activityType = "Deep Work", durationMinutes = 180, energyImpact = "Energizing")
+      ),
+      messagingSignals = listOf(
+        MessageSignal(appName = "Slack", sender = "Dev Lead", messageSnippet = "Sprint 14 retrospective scheduled")
+      )
+    )
+
+    val result = service.analyzeSignals(bundle)
+
+    assertEquals(true, result.isSuccess)
+    assert(result.patterns.isNotEmpty())
+    assert(result.synthesisSummary.isNotBlank())
+  }
+
+  @Test
+  fun `gemini service chat handles multi-turn conversation across models`() = runBlocking {
+    val service = GeminiService()
+
+    // Test Pro model with Strategist persona
+    val proResponse = service.sendChatMessage(
+      messages = listOf(
+        com.example.service.GeminiChatMessage(
+          role = "user",
+          content = "How should I structure my personal OS memory layer?"
+        )
+      ),
+      model = GeminiService.MODEL_PRO,
+      systemRole = com.example.service.GeminiChatRole.STRATEGIST
+    )
+    assertNotNull(proResponse)
+    assert(proResponse.isNotBlank())
+
+    // Test Flash Lite model with Architect persona
+    val liteResponse = service.sendChatMessage(
+      messages = listOf(
+        com.example.service.GeminiChatMessage(
+          role = "user",
+          content = "What is the fastest key-value storage pattern?"
+        )
+      ),
+      model = GeminiService.MODEL_FLASH_LITE,
+      systemRole = com.example.service.GeminiChatRole.ARCHITECT
+    )
+    assertNotNull(liteResponse)
+    assert(liteResponse.isNotBlank())
+  }
+
+  @Test
+  fun `gemini service transcribes audio into thoughts and expense notes`() = runBlocking {
+    val service = GeminiService()
+
+    // Test transcription with dummy audio data
+    val dummyAudioBase64 = "UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA="
+    val transcription = service.transcribeAudio(
+      audioBase64 = dummyAudioBase64,
+      mimeType = "audio/mp4"
+    )
+    assertNotNull(transcription)
+    assert(transcription.isNotBlank())
+  }
+
+  @Test
+  fun `gemini service live voice turn handles conversational dialogue`() = runBlocking {
+    val service = GeminiService()
+
+    val liveResponse = service.sendLiveVoiceTurn(
+      userInput = "I just wrapped up four hours of deep work and want to take a break.",
+      contextHistory = listOf(
+        "User previously logged intense coding blocks."
+      )
+    )
+    assertNotNull(liveResponse)
+    assert(liveResponse.isNotBlank())
+  }
+}
+

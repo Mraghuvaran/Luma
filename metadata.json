@@ -1,0 +1,6 @@
+{
+  "name": "Luma",
+  "description": "Personal OS to see and understand the life you are actually living across money, time, thoughts, decisions, and patterns.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

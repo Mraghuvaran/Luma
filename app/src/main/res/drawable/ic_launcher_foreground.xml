@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer delicate orbital ring -->
+    <path
+        android:pathData="M54,54m-26,0a26,26 0 1,1 52,0a26,26 0 1,1 -52,0"
+        android:strokeWidth="1.5"
+        android:strokeColor="#4D38E1FF"
+        android:fillColor="#00000000" />
+
+    <!-- Orbital arc path -->
+    <path
+        android:pathData="M32,42 C38,30 68,30 76,46 C80,54 74,68 62,76 C48,82 34,70 32,56"
+        android:strokeWidth="2.5"
+        android:strokeColor="#997C5CFF"
+        android:fillColor="#00000000" />
+
+    <!-- Central luminous crystal/seed -->
+    <path
+        android:pathData="M54,36 L64,54 L54,72 L44,54 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="44"
+                android:startY="36"
+                android:endX="64"
+                android:endY="72"
+                android:type="linear">
+                <item android:color="#FF63E2FF" android:offset="0.0" />
+                <item android:color="#FF7C5CFF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Core luminous nucleus -->
+    <path
+        android:pathData="M54,54m-4.5,0a4.5,4.5 0 1,1 9,0a4.5,4.5 0 1,1 -9,0"
+        android:fillColor="#FFFFFFFF" />
+
+    <!-- Satellites representing domains: Money, Time, Thoughts, Goals -->
+    <path
+        android:pathData="M54,28m-3,0a3,3 0 1,1 6,0a3,3 0 1,1 -6,0"
+        android:fillColor="#FF38E1FF" />
+    <path
+        android:pathData="M78,54m-3,0a3,3 0 1,1 6,0a3,3 0 1,1 -6,0"
+        android:fillColor="#FF2CEAA8" />
+    <path
+        android:pathData="M54,80m-3,0a3,3 0 1,1 6,0a3,3 0 1,1 -6,0"
+        android:fillColor="#FFFFB84E" />
+    <path
+        android:pathData="M30,54m-3,0a3,3 0 1,1 6,0a3,3 0 1,1 -6,0"
+        android:fillColor="#FFA87FFB" />
+</vector>
