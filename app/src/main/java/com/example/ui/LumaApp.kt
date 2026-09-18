@@ -108,85 +108,82 @@ fun LumaApp(
     var selectedSourceForConsent by remember { mutableStateOf<ConnectedSourceEntity?>(null) }
 
     LumaBackground {
-        Scaffold(
-            containerColor = Color.Transparent,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            bottomBar = {
-                LumaNavigationDock(
-                    currentLens = currentLens,
-                    onLensSelect = { currentLens = it },
-                    onQuickActionClick = { showQuickActionSheet = true }
-                )
-            },
-            modifier = Modifier.fillMaxSize()
-        ) { paddingValues ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.statusBars)
-            ) {
-                Crossfade(
-                    targetState = currentLens,
-                    animationSpec = tween(300),
-                    label = "lens_crossfade"
-                ) { lens ->
-                    when (lens) {
-                        LumaLens.SNAPSHOT -> HomeScreen(
-                            uiState = uiState,
-                            onExploreInsight = { selectedInsightForDetail = it },
-                            onDismissInsight = { viewModel.dismissInsight(it) },
-                            onSaveInsight = { viewModel.saveInsight(it) },
-                            onCorrectInsight = { selectedInsightForDetail = it },
-                            onOpenAddExpense = { showAddExpenseDialog = true },
-                            onNavigateToMirror = { currentLens = LumaLens.MIRROR },
-                            onFileNaturalLanguageInput = { rawText, callback ->
-                                viewModel.parseAndFileNaturalLanguageInput(rawText, callback)
-                            },
-                            onPredictCategory = { rawText ->
-                                viewModel.predictInputCategoryLocally(rawText)
-                            },
-                            onOpenGeminiStudio = { tab ->
-                                initialGeminiStudioTab = tab
-                                showGeminiStudio = true
-                            }
-                        )
-                        LumaLens.MONEY -> MoneyScreen(
-                            uiState = uiState,
-                            onOpenAddExpense = { showAddExpenseDialog = true },
-                            onContributeGoal = { id, amt -> viewModel.contributeToGoal(id, amt) },
-                            onOpenIntegrationsHub = { showIntegrationsHub = true }
-                        )
-                        LumaLens.TIME -> TimeScreen(
-                            uiState = uiState,
-                            onOpenSourceSettings = { showIntegrationsHub = true }
-                        )
-                        LumaLens.MIND -> MindScreen(
-                            uiState = uiState,
-                            onOpenAddThought = { showAddThoughtDialog = true },
-                            onOpenAddDecision = { showAddDecisionDialog = true },
-                            onResolveDecision = { id, outcome, reflection ->
-                                viewModel.resolveDecision(id, outcome, reflection)
-                            },
-                            onOpenIntegrationsHub = { showIntegrationsHub = true }
-                        )
-                        LumaLens.PATTERNS -> PatternsScreen(
-                            uiState = uiState,
-                            onExploreInsight = { selectedInsightForDetail = it },
-                            onDismissInsight = { viewModel.dismissInsight(it) },
-                            onSaveInsight = { viewModel.saveInsight(it) },
-                            onCorrectInsight = { selectedInsightForDetail = it }
-                        )
-                        LumaLens.MIRROR -> MirrorScreen(
-                            uiState = uiState,
-                            onOpenSourceConsent = { selectedSourceForConsent = it },
-                            onOpenReflectionReport = { showReflectionReport = true },
-                            onOpenSovereignVault = { showSovereignVault = true },
-                            onOpenAddChapter = { showAddChapterDialog = true },
-                            onOpenIntegrationsHub = { showIntegrationsHub = true }
-                        )
-                    }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.statusBars)
+        ) {
+            Crossfade(
+                targetState = currentLens,
+                animationSpec = tween(300),
+                label = "lens_crossfade",
+                modifier = Modifier.fillMaxSize()
+            ) { lens ->
+                when (lens) {
+                    LumaLens.SNAPSHOT -> HomeScreen(
+                        uiState = uiState,
+                        onExploreInsight = { selectedInsightForDetail = it },
+                        onDismissInsight = { viewModel.dismissInsight(it) },
+                        onSaveInsight = { viewModel.saveInsight(it) },
+                        onCorrectInsight = { selectedInsightForDetail = it },
+                        onOpenAddExpense = { showAddExpenseDialog = true },
+                        onNavigateToMirror = { currentLens = LumaLens.MIRROR },
+                        dao = viewModel.getDao(),
+                        onFileNaturalLanguageInput = { rawText, callback ->
+                            viewModel.parseAndFileNaturalLanguageInput(rawText, callback)
+                        },
+                        onPredictCategory = { rawText ->
+                            viewModel.predictInputCategoryLocally(rawText)
+                        },
+                        onOpenGeminiStudio = { tab ->
+                            initialGeminiStudioTab = tab
+                            showGeminiStudio = true
+                        }
+                    )
+                    LumaLens.MONEY -> MoneyScreen(
+                        uiState = uiState,
+                        onOpenAddExpense = { showAddExpenseDialog = true },
+                        onContributeGoal = { id, amt -> viewModel.contributeToGoal(id, amt) },
+                        onOpenIntegrationsHub = { showIntegrationsHub = true }
+                    )
+                    LumaLens.TIME -> TimeScreen(
+                        uiState = uiState,
+                        onOpenSourceSettings = { showIntegrationsHub = true }
+                    )
+                    LumaLens.MIND -> MindScreen(
+                        uiState = uiState,
+                        onOpenAddThought = { showAddThoughtDialog = true },
+                        onOpenAddDecision = { showAddDecisionDialog = true },
+                        onResolveDecision = { id, outcome, reflection ->
+                            viewModel.resolveDecision(id, outcome, reflection)
+                        },
+                        onOpenIntegrationsHub = { showIntegrationsHub = true }
+                    )
+                    LumaLens.PATTERNS -> PatternsScreen(
+                        uiState = uiState,
+                        onExploreInsight = { selectedInsightForDetail = it },
+                        onDismissInsight = { viewModel.dismissInsight(it) },
+                        onSaveInsight = { viewModel.saveInsight(it) },
+                        onCorrectInsight = { selectedInsightForDetail = it }
+                    )
+                    LumaLens.MIRROR -> MirrorScreen(
+                        uiState = uiState,
+                        onOpenSourceConsent = { selectedSourceForConsent = it },
+                        onOpenReflectionReport = { showReflectionReport = true },
+                        onOpenSovereignVault = { showSovereignVault = true },
+                        onOpenAddChapter = { showAddChapterDialog = true },
+                        onOpenIntegrationsHub = { showIntegrationsHub = true }
+                    )
                 }
             }
+
+            // Floating Navigation Dock
+            LumaNavigationDock(
+                currentLens = currentLens,
+                onLensSelect = { currentLens = it },
+                onQuickActionClick = { showQuickActionSheet = true },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
         }
     }
 

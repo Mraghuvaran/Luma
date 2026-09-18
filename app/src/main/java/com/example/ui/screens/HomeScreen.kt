@@ -46,8 +46,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.local.LumaDao
 import com.example.data.model.PatternInsightEntity
 import com.example.service.InputCategory
+import com.example.ui.components.AgentQuerySection
 import com.example.ui.components.EditorialHairline
 import com.example.ui.components.EditorialLedgerRow
 import com.example.ui.components.EditorialNaturalLanguageBar
@@ -96,6 +98,7 @@ fun HomeScreen(
     onOpenAddExpense: () -> Unit,
     onNavigateToMirror: () -> Unit,
     modifier: Modifier = Modifier,
+    dao: LumaDao? = null,
     onFileNaturalLanguageInput: ((String, (Boolean, InputCategory, String) -> Unit) -> Unit)? = null,
     onPredictCategory: ((String) -> InputCategory)? = null,
     onOpenGeminiStudio: ((Int) -> Unit)? = null
@@ -348,7 +351,17 @@ fun HomeScreen(
             }
         }
 
-        // 3. Section 01: Daily Synthesis (from Room DailyPatternEntity)
+        // 3. Autonomous ADK Agent Interactive Section
+        if (dao != null) {
+            item {
+                AgentQuerySection(
+                    dao = dao,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        // 4. Section 01: Daily Synthesis (from Room DailyPatternEntity)
         item {
             val pattern = uiState.latestDailyPattern
             EditorialSectionHeader(

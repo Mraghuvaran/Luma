@@ -17,8 +17,10 @@ class LumaRepository(private val dao: LumaDao) {
     // Expenses
     val allExpenses: Flow<List<ExpenseEntity>> = dao.getAllExpenses()
     fun getRecentExpenses(limit: Int = 10): Flow<List<ExpenseEntity>> = dao.getRecentExpenses(limit)
+    suspend fun getExpenseById(id: Long) = dao.getExpenseById(id)
     suspend fun addExpense(expense: ExpenseEntity) = dao.insertExpense(expense)
     suspend fun deleteExpense(expense: ExpenseEntity) = dao.deleteExpense(expense)
+    suspend fun deleteExpenseById(id: Long) = dao.deleteExpenseById(id)
 
     // Time Activities
     val allActivities: Flow<List<TimeActivityEntity>> = dao.getAllActivities()
@@ -28,18 +30,24 @@ class LumaRepository(private val dao: LumaDao) {
     // Thoughts
     val allThoughts: Flow<List<ThoughtEntity>> = dao.getAllThoughts()
     fun getRecentThoughts(limit: Int = 10): Flow<List<ThoughtEntity>> = dao.getRecentThoughts(limit)
+    suspend fun getThoughtById(id: Long) = dao.getThoughtById(id)
     suspend fun addThought(thought: ThoughtEntity) = dao.insertThought(thought)
     suspend fun deleteThought(thought: ThoughtEntity) = dao.deleteThought(thought)
+    suspend fun deleteThoughtById(id: Long) = dao.deleteThoughtById(id)
 
     // Goals
     val allGoals: Flow<List<GoalEntity>> = dao.getAllGoals()
+    suspend fun getGoalById(id: Long) = dao.getGoalById(id)
     suspend fun addGoal(goal: GoalEntity) = dao.insertGoal(goal)
     suspend fun updateGoal(goal: GoalEntity) = dao.updateGoal(goal)
+    suspend fun deleteGoalById(id: Long) = dao.deleteGoalById(id)
 
     // Decisions
     val allDecisions: Flow<List<DecisionEntity>> = dao.getAllDecisions()
+    suspend fun getDecisionById(id: Long) = dao.getDecisionById(id)
     suspend fun addDecision(decision: DecisionEntity) = dao.insertDecision(decision)
     suspend fun updateDecision(decision: DecisionEntity) = dao.updateDecision(decision)
+    suspend fun deleteDecisionById(id: Long) = dao.deleteDecisionById(id)
 
     // Pattern Insights
     val visibleInsights: Flow<List<PatternInsightEntity>> = dao.getVisibleInsights()
@@ -63,5 +71,7 @@ class LumaRepository(private val dao: LumaDao) {
 
     // Chapters
     val allChapters: Flow<List<LifeChapterEntity>> = dao.getAllChapters()
+    suspend fun getChapterById(id: Long) = dao.getChapterById(id)
     suspend fun addChapter(chapter: LifeChapterEntity) = dao.insertChapter(chapter)
+    suspend fun deleteChapterById(id: Long) = dao.deleteChapterById(id)
 }

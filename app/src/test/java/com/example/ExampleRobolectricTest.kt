@@ -376,5 +376,246 @@ class ExampleRobolectricTest {
     assertNotNull(liveResponse.responseText)
     assert(liveResponse.responseText.isNotBlank())
   }
+
+  @Test
+  fun `gemini service parses natural language into structured expense`() = runBlocking {
+    val service = GeminiService()
+    val result = service.parseNaturalLanguageInput("Spent $42.50 on dinner with team at Olive Garden")
+
+    assertEquals(true, result.isSuccess)
+    assertEquals(com.example.service.InputCategory.EXPENSE, result.primaryCategory)
+    assertNotNull(result.expenseData)
+    assertEquals(42.50, result.expenseData!!.amount, 0.01)
+    val entity = result.toExpenseEntity()
+    assertNotNull(entity)
+    assertEquals(42.50, entity!!.amount, 0.01)
+  }
+
+  @Test
+  fun `gemini service parses natural language into structured reflection`() = runBlocking {
+    val service = GeminiService()
+    val result = service.parseNaturalLanguageInput("Feeling energized after finalizing the modular architecture proposal #work #clarity")
+
+    assertEquals(true, result.isSuccess)
+    assertEquals(com.example.service.InputCategory.REFLECTION, result.primaryCategory)
+    assertNotNull(result.reflectionData)
+    val entity = result.toThoughtEntity()
+    assertNotNull(entity)
+    assert(entity!!.content.isNotBlank())
+  }
+
+  @Test
+  fun `gemini service parses natural language into structured goal`() = runBlocking {
+    val service = GeminiService()
+    val result = service.parseNaturalLanguageInput("Goal: Save $10000 for runway emergency fund in 180 days")
+
+    assertEquals(true, result.isSuccess)
+    assertEquals(com.example.service.InputCategory.GOAL, result.primaryCategory)
+    assertNotNull(result.goalData)
+    val entity = result.toGoalEntity()
+    assertNotNull(entity)
+    assertEquals("Savings", entity!!.category)
+  }
+
+  @Test
+  fun `initial data seeder populates full baseline dataset`() = runBlocking {
+    val dao = db.lumaDao()
+    com.example.data.local.InitialDataSeeder.seedInitialData(dao)
+
+    val expenses = dao.getAllExpenses().first()
+    val thoughts = dao.getAllThoughts().first()
+    val activities = dao.getAllActivities().first()
+    val decisions = dao.getAllDecisions().first()
+    val chapters = dao.getAllChapters().first()
+    val insights = dao.getVisibleInsights().first()
+    val sources = dao.getAllSources().first()
+
+    assert(expenses.isNotEmpty())
+    assert(thoughts.isNotEmpty())
+    assert(activities.isNotEmpty())
+    assert(decisions.isNotEmpty())
+    assert(chapters.isNotEmpty())
+    assert(insights.isNotEmpty())
+    assert(sources.isNotEmpty())
+  }
+
+  @Test
+  fun `luma agent engine executes tool query expenses`() = runBlocking {
+    val dao = db.lumaDao()
+    com.example.data.local.InitialDataSeeder.seedInitialData(dao)
+    val agent = com.example.service.LumaAgentEngine()
+
+    val result = agent.executeLocalTool("query_expenses", org.json.JSONObject().put("category", "Food"), dao)
+    assertEquals(true, result.success)
+    assertEquals("query_expenses", result.toolName)
+    assertNotNull(result.dataPreview)
+    assert(result.summaryText.contains("expenses"))
+  }
+
+  @Test
+  fun `luma agent engine executes tool add expense and mutates database`() = runBlocking {
+    val dao = db.lumaDao()
+    val agent = com.example.service.LumaAgentEngine()
+
+    val initialCount = dao.getAllExpenses().first().size
+    val result = agent.executeLocalTool(
+      "add_expense",
+      org.json.JSONObject()
+        .put("amount", 48.50)
+        .put("category", "Learning")
+        .put("note", "Systems Thinking Book"),
+      dao
+    )
+
+    assertEquals(true, result.success)
+    val afterExpenses = dao.getAllExpenses().first()
+    assertEquals(initialCount + 1, afterExpenses.size)
+    assertEquals(48.50, afterExpenses.first().amount, 0.01)
+  }
+
+  @Test
+  fun `luma agent engine executes tool add thought and mutates database`() = runBlocking {
+    val dao = db.lumaDao()
+    val agent = com.example.service.LumaAgentEngine()
+
+    val result = agent.executeLocalTool(
+      "add_thought",
+      org.json.JSONObject()
+        .put("content", "Exploring autonomous agent architectures for personal knowledge graphs")
+        .put("tags", "#agent #architecture"),
+      dao
+    )
+
+    assertEquals(true, result.success)
+    val thoughts = dao.getAllThoughts().first()
+    assert(thoughts.any { it.content.contains("autonomous agent architectures") })
+  }
+
+  @Test
+  fun `luma agent engine executes tool add and resolve decision`() = runBlocking {
+    val dao = db.lumaDao()
+    val agent = com.example.service.LumaAgentEngine()
+
+    val addRes = agent.executeLocalTool(
+      "add_decision",
+      org.json.JSONObject()
+        .put("decisionText", "Migrate entire local persistence to Room + Flow")
+        .put("confidencePercent", 95)
+        .put("expectedOutcome", "Instant sub-10ms UI reactivity"),
+      dao
+    )
+    assertEquals(true, addRes.success)
+
+    val decisions = dao.getAllDecisions().first()
+    val created = decisions.first { it.decisionText.contains("Migrate entire local") }
+    assertEquals(false, created.isResolved)
+
+    val resolveRes = agent.executeLocalTool(
+      "resolve_decision",
+      org.json.JSONObject()
+        .put("id", created.id)
+        .put("actualOutcome", "Achieved 4ms rendering response"),
+      dao
+    )
+    assertEquals(true, resolveRes.success)
+
+    val updated = dao.getDecisionById(created.id)
+    assertNotNull(updated)
+    assertEquals(true, updated!!.isResolved)
+    assertEquals("Achieved 4ms rendering response", updated.actualOutcome)
+  }
+
+  @Test
+  fun `luma agent engine executes full personal os overview`() = runBlocking {
+    val dao = db.lumaDao()
+    com.example.data.local.InitialDataSeeder.seedInitialData(dao)
+    val agent = com.example.service.LumaAgentEngine()
+
+    val result = agent.executeLocalTool("get_personal_os_overview", org.json.JSONObject(), dao)
+    assertEquals(true, result.success)
+    assertNotNull(result.dataPreview)
+    assert(result.dataPreview!!.contains("Personal OS Status"))
+  }
+
+  @Test
+  fun `luma agent engine processes natural language turn and executes actions`() = runBlocking {
+    val dao = db.lumaDao()
+    val agent = com.example.service.LumaAgentEngine()
+
+    val turnRes = agent.processAgentTurn(
+      userMessage = "Spent $35.00 on dinner with clients",
+      dao = dao
+    )
+
+    assertNotNull(turnRes.finalText)
+    assert(turnRes.actionsExecuted.isNotEmpty())
+    assertEquals("add_expense", turnRes.actionsExecuted.first().toolName)
+
+    val expenses = dao.getAllExpenses().first()
+    assert(expenses.any { it.amount == 35.00 })
+  }
+
+  @Test
+  fun `room dao filters expenses by category and calculates total spend`() = runBlocking {
+    val dao = db.lumaDao()
+    dao.insertExpense(com.example.data.model.ExpenseEntity(amount = 20.0, category = "Food", contextNote = "Snack"))
+    dao.insertExpense(com.example.data.model.ExpenseEntity(amount = 80.0, category = "Food", contextNote = "Dinner"))
+    dao.insertExpense(com.example.data.model.ExpenseEntity(amount = 50.0, category = "Transport", contextNote = "Cab"))
+
+    val foodExpenses = dao.getExpensesByCategory("Food").first()
+    assertEquals(2, foodExpenses.size)
+
+    val total = dao.getTotalSpend().first()
+    assertEquals(150.0, total, 0.01)
+  }
+
+  @Test
+  fun `room dao searches thoughts and filters activities by type`() = runBlocking {
+    val dao = db.lumaDao()
+    dao.insertThought(com.example.data.model.ThoughtEntity(content = "Architecture design for multi-agent loops", tags = "#ai #design", thoughtType = "Thought"))
+    dao.insertThought(com.example.data.model.ThoughtEntity(content = "Morning walk observation", tags = "#life", thoughtType = "Thought"))
+
+    val searchResults = dao.searchThoughts("multi-agent").first()
+    assertEquals(1, searchResults.size)
+    assert(searchResults.first().content.contains("multi-agent"))
+
+    dao.insertActivity(com.example.data.model.TimeActivityEntity(title = "Coding Agent", activityType = "Deep Work", durationMinutes = 90))
+    dao.insertActivity(com.example.data.model.TimeActivityEntity(title = "Jogging", activityType = "Movement", durationMinutes = 30))
+
+    val deepWork = dao.getActivitiesByType("Deep Work").first()
+    assertEquals(1, deepWork.size)
+    assertEquals(90, deepWork.first().durationMinutes)
+
+    val totalMin = dao.getTotalActivityMinutes().first()
+    assertEquals(120, totalMin)
+  }
+
+  @Test
+  fun `agent service in memory runner processes queries and session history`() = runBlocking {
+    val dao = db.lumaDao()
+    val runner = com.example.service.AgentService.createRunner(dao)
+
+    val userMessage = com.example.service.Content(
+      role = com.example.service.Role.USER,
+      parts = listOf(com.example.service.Part(text = "Add expense $18.50 for lunch in Food"))
+    )
+
+    val events = runner.runAsync(
+      userId = "test-user",
+      sessionId = "session-test-1",
+      newMessage = userMessage,
+      dao = dao
+    ).first()
+
+    assertNotNull(events.content)
+    assertEquals(1, events.toolExecutions.size)
+    assertEquals("add_expense", events.toolExecutions.first().toolName)
+
+    val expenses = dao.getExpensesByCategory("Food").first()
+    assert(expenses.any { it.amount == 18.50 })
+
+    val sessionContents = com.example.service.AgentService.getSessionService().getSession("session-test-1")
+    assertEquals(2, sessionContents.size) // user message + model response
+  }
 }
 

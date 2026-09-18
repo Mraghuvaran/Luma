@@ -887,7 +887,7 @@ class GeminiService(
                 (hasExpenseKeyword && (lower.contains("dollar") || lower.contains("bucks") || lower.contains("rs") || lower.contains("inr")))
 
         // 3. Determine primary archetype
-        if (isGoal && !isExpense) {
+        if (isGoal) {
             val cleanedTitle = rawText
                 .replace(Regex("^(?i)(goal:?|plan to|want to|aim to)\\s*"), "")
                 .trim()
@@ -1326,7 +1326,8 @@ data class GeminiChatMessage(
     val text: String,
     val timestamp: Long = System.currentTimeMillis(),
     val modelUsed: String = GeminiService.MODEL_FLASH,
-    val isAudioInput: Boolean = false
+    val isAudioInput: Boolean = false,
+    val actionsExecuted: List<AgentActionResult> = emptyList()
 )
 
 /**

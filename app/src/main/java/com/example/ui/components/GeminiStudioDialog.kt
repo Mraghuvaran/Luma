@@ -622,6 +622,54 @@ private fun GeminiChatTab(
             }
         }
 
+        // Quick Agent Action Suggestions Row
+        HorizontalDivider(color = LumaBorderSubtle)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(LumaDeepNavy)
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Agent Tools:",
+                color = LumaTextMuted,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            val prompts = listOf(
+                "📊 Overview" to "Give me an overview of my personal OS",
+                "💰 Food Spend" to "How much did I spend on Food?",
+                "➕ Log Expense" to "Add expense $42.50 for dinner at Olive Garden in Food",
+                "🧠 Add Thought" to "Add thought: High mental clarity and flow state on system design #focus",
+                "⚖️ Decisions" to "Show all my pending decisions",
+                "🎯 Log Decision" to "Add decision: Deploy agent companion architecture with 90% conviction",
+                "🌱 Chapters" to "Show all my life chapters"
+            )
+
+            prompts.forEach { (label, promptText) ->
+                Surface(
+                    onClick = {
+                        inputText = promptText
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    color = LumaSurfaceElevated,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, LumaBorderSubtle)
+                ) {
+                    Text(
+                        text = label,
+                        color = LumaCyan,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+
         // Chat Input Bar
         HorizontalDivider(color = LumaBorderSubtle)
         Row(
@@ -858,6 +906,64 @@ private fun ChatMessageBubble(message: GeminiChatMessage) {
                     fontSize = 13.sp,
                     lineHeight = 19.sp
                 )
+            }
+
+            if (message.actionsExecuted.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(LumaDeepNavy)
+                        .border(1.dp, LumaCyan.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = LumaCyan,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Agent Autonomous Actions (${message.actionsExecuted.size}):",
+                            color = LumaCyan,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    message.actionsExecuted.forEach { action ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(if (action.success) LumaMint else LumaAmber)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Tool: ${action.toolName}",
+                                color = LumaTextPrimary,
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        Text(
+                            text = action.summaryText,
+                            color = LumaTextSecondary,
+                            fontSize = 10.sp,
+                            modifier = Modifier.padding(start = 12.dp)
+                        )
+                    }
+                }
             }
         }
     }

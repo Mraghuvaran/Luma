@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.InitialDataSeeder
+import com.example.data.local.LumaDao
 import com.example.data.local.LumaDatabase
 import com.example.data.ingestion.SignalIngestionEngine
 import com.example.data.model.ConnectedSourceEntity
@@ -16,12 +17,15 @@ import com.example.data.model.PatternInsightEntity
 import com.example.data.model.ThoughtEntity
 import com.example.data.model.TimeActivityEntity
 import com.example.data.repository.LumaRepository
+import com.example.service.AgentActionResult
+import com.example.service.AgentTurnResponse
 import com.example.service.AudioRecorderHelper
 import com.example.service.GeminiChatMessage
 import com.example.service.GeminiChatRole
 import com.example.service.GeminiService
 import com.example.service.InputCategory
 import com.example.service.LiveVoiceTurnResult
+import com.example.service.LumaAgentEngine
 import com.example.service.LumaTtsHelper
 import com.example.service.TranscriptionResult
 import com.example.ui.components.DayRhythmPoint
@@ -31,6 +35,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -76,18 +81,20 @@ data class LumaUiState(
 
 class LumaViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val repository: LumaRepository
+    private val dao = LumaDatabase.getInstance(application).lumaDao()
+    private val repository = LumaRepository(dao)
 
     init {
-        val database = LumaDatabase.getInstance(application)
-        repository = LumaRepository(database.lumaDao())
-
         // Ensure baseline seed exists if first launch
         viewModelScope.launch(Dispatchers.IO) {
-            val dao = database.lumaDao()
-            // check if empty
-            val initialExpenses = dao.getAllExpenses()
-            // seed handles this via database callback or check
+            try {
+                val initialExpenses = dao.getAllExpenses().first()
+                if (initialExpenses.isEmpty()) {
+                    InitialDataSeeder.seedInitialData(dao)
+                }
+            } catch (e: Exception) {
+                // Initial check completed or database loading
+            }
         }
     }
 
@@ -120,6 +127,8 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
 
     val recentDailyPatterns: StateFlow<List<DailyPatternEntity>> = repository.recentDailyPatterns
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun getDao(): LumaDao = dao
 
     // Combined UI state
     val uiState: StateFlow<LumaUiState> = combine(
@@ -722,6 +731,7 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
 
     private val audioRecorder = AudioRecorderHelper(getApplication())
     private val ttsHelper = LumaTtsHelper(getApplication())
+    private val agentEngine = LumaAgentEngine(geminiService)
 
     val availableChatRoles = listOf(
         GeminiChatRole(
@@ -759,7 +769,7 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
         listOf(
             GeminiChatMessage(
                 role = "model",
-                text = "Welcome to Luma's Gemini Intelligence Studio. I maintain your active conversation history and multi-turn context. Select a role, switch models (Pro, Flash, Flash-Lite), or speak with your microphone.",
+                text = "Welcome to Luma's Agentic AI Intelligence Studio. I can query, search, add, update, and manage your live records across Money, Time, Mind reflections, Decisions, Chapters, and Goals. Try asking me anything or tell me to log an expense, thought, or decision!",
                 modelUsed = GeminiService.MODEL_FLASH
             )
         )
@@ -804,24 +814,25 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
         _isChatGenerating.value = true
 
         viewModelScope.launch(Dispatchers.IO) {
-            val activeInstruction = if (_customSystemInstruction.value.isNotBlank()) {
-                _customSystemInstruction.value
-            } else {
-                _selectedRole.value.systemInstruction
-            }
-
-            val result = geminiService.sendChatMessage(
-                messages = _chatMessages.value,
-                model = _selectedChatModel.value,
-                systemInstruction = activeInstruction
+            val agentResponse = agentEngine.processAgentTurn(
+                userMessage = text.trim(),
+                conversationHistory = _chatMessages.value,
+                persona = _selectedRole.value,
+                dao = dao,
+                model = _selectedChatModel.value
             )
 
-            val replyText = result.getOrElse { "Could not generate response at this time." }
             val modelMessage = GeminiChatMessage(
                 role = "model",
-                text = replyText,
-                modelUsed = _selectedChatModel.value
+                text = agentResponse.finalText,
+                modelUsed = agentResponse.modelUsed,
+                actionsExecuted = agentResponse.actionsExecuted
             )
+
+            if (agentResponse.actionsExecuted.isNotEmpty()) {
+                // If database mutations or queries occurred, trigger pattern scan
+                runPatternScan()
+            }
 
             viewModelScope.launch(Dispatchers.Main) {
                 _chatMessages.value = _chatMessages.value + modelMessage

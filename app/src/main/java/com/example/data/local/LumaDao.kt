@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface LumaDao {
 
-    // === EXPENSES ===
+    // === EXPENSES / MONEY ===
     @Query("SELECT * FROM expenses ORDER BY timestamp DESC")
     fun getAllExpenses(): Flow<List<ExpenseEntity>>
 
@@ -29,6 +29,15 @@ interface LumaDao {
 
     @Query("SELECT * FROM expenses WHERE timestamp >= :sinceTimestamp ORDER BY timestamp DESC")
     fun getExpensesSince(sinceTimestamp: Long): Flow<List<ExpenseEntity>>
+
+    @Query("SELECT * FROM expenses WHERE category = :category ORDER BY timestamp DESC")
+    fun getExpensesByCategory(category: String): Flow<List<ExpenseEntity>>
+
+    @Query("SELECT * FROM expenses WHERE contextNote LIKE '%' || :query || '%' OR category LIKE '%' || :query || '%' ORDER BY timestamp DESC")
+    fun searchExpenses(query: String): Flow<List<ExpenseEntity>>
+
+    @Query("SELECT COALESCE(SUM(amount), 0.0) FROM expenses")
+    fun getTotalSpend(): Flow<Double>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertExpense(expense: ExpenseEntity): Long
@@ -49,18 +58,30 @@ interface LumaDao {
     @Query("SELECT * FROM time_activities WHERE timestamp >= :sinceTimestamp ORDER BY timestamp DESC")
     fun getActivitiesSince(sinceTimestamp: Long): Flow<List<TimeActivityEntity>>
 
+    @Query("SELECT * FROM time_activities WHERE activityType = :type ORDER BY timestamp DESC")
+    fun getActivitiesByType(type: String): Flow<List<TimeActivityEntity>>
+
+    @Query("SELECT COALESCE(SUM(durationMinutes), 0) FROM time_activities")
+    fun getTotalActivityMinutes(): Flow<Int>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertActivity(activity: TimeActivityEntity): Long
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAllActivities(activities: List<TimeActivityEntity>)
 
-    // === THOUGHTS ===
+    // === THOUGHTS / MIND ===
     @Query("SELECT * FROM thoughts ORDER BY timestamp DESC")
     fun getAllThoughts(): Flow<List<ThoughtEntity>>
 
     @Query("SELECT * FROM thoughts ORDER BY timestamp DESC LIMIT :limit")
     fun getRecentThoughts(limit: Int = 10): Flow<List<ThoughtEntity>>
+
+    @Query("SELECT * FROM thoughts WHERE content LIKE '%' || :query || '%' OR tags LIKE '%' || :query || '%' ORDER BY timestamp DESC")
+    fun searchThoughts(query: String): Flow<List<ThoughtEntity>>
+
+    @Query("SELECT * FROM thoughts WHERE thoughtType = :type ORDER BY timestamp DESC")
+    fun getThoughtsByType(type: String): Flow<List<ThoughtEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertThought(thought: ThoughtEntity): Long
@@ -148,9 +169,39 @@ interface LumaDao {
     @Update
     suspend fun updateSource(source: ConnectedSourceEntity)
 
+    @Query("SELECT * FROM expenses WHERE id = :id LIMIT 1")
+    suspend fun getExpenseById(id: Long): ExpenseEntity?
+
+    @Query("DELETE FROM expenses WHERE id = :id")
+    suspend fun deleteExpenseById(id: Long): Int
+
+    @Query("SELECT * FROM thoughts WHERE id = :id LIMIT 1")
+    suspend fun getThoughtById(id: Long): ThoughtEntity?
+
+    @Query("DELETE FROM thoughts WHERE id = :id")
+    suspend fun deleteThoughtById(id: Long): Int
+
+    @Query("SELECT * FROM decisions WHERE id = :id LIMIT 1")
+    suspend fun getDecisionById(id: Long): DecisionEntity?
+
+    @Query("DELETE FROM decisions WHERE id = :id")
+    suspend fun deleteDecisionById(id: Long): Int
+
+    @Query("SELECT * FROM goals WHERE id = :id LIMIT 1")
+    suspend fun getGoalById(id: Long): GoalEntity?
+
+    @Query("DELETE FROM goals WHERE id = :id")
+    suspend fun deleteGoalById(id: Long): Int
+
     // === LIFE CHAPTERS ===
     @Query("SELECT * FROM life_chapters ORDER BY startDate DESC")
     fun getAllChapters(): Flow<List<LifeChapterEntity>>
+
+    @Query("SELECT * FROM life_chapters WHERE id = :id LIMIT 1")
+    suspend fun getChapterById(id: Long): LifeChapterEntity?
+
+    @Query("DELETE FROM life_chapters WHERE id = :id")
+    suspend fun deleteChapterById(id: Long): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertChapter(chapter: LifeChapterEntity): Long
