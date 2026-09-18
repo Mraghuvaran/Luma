@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.Icon
@@ -101,9 +103,11 @@ fun HomeScreen(
     onFileNaturalLanguageInput: ((String, (Boolean, InputCategory, String) -> Unit) -> Unit)? = null,
     onPredictCategory: ((String) -> InputCategory)? = null,
     onOpenAgentChat: (() -> Unit)? = null,
+    onOpenDesignSpec: (() -> Unit)? = null,
     onInspectExpense: ((ExpenseEntity) -> Unit)? = null,
     onInspectThought: ((ThoughtEntity) -> Unit)? = null
 ) {
+    val risoTheme = com.example.ui.theme.LocalRisoTheme.current
     val adaptiveScale = LocalLumaAdaptiveScale.current
     val haptics = rememberLumaHaptics()
     var naturalLanguageQuery by remember { mutableStateOf("") }
@@ -209,12 +213,49 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        // Light / Dark Theme Mode Toggle Pill
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(risoTheme.cardColor)
+                                .border(1.5.dp, risoTheme.inkColor, RoundedCornerShape(4.dp))
+                                .clickable(
+                                    role = Role.Button,
+                                    onClick = {
+                                        haptics.confirm()
+                                        risoTheme.toggleTheme()
+                                    }
+                                )
+                                .padding(horizontal = 7.dp, vertical = 5.dp)
+                                .testTag("home_toggle_theme_button"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (risoTheme.isDark) Icons.Default.LightMode else Icons.Default.DarkMode,
+                                contentDescription = if (risoTheme.isDark) "Switch to Light Theme" else "Switch to Dark Theme",
+                                tint = risoTheme.inkColor,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = if (risoTheme.isDark) "LIGHT" else "DARK",
+                                style = TextStyle(
+                                    fontFamily = EditorialSansFontFamily,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 0.8.sp,
+                                    color = risoTheme.inkColor
+                                ),
+                                maxLines = 1
+                            )
+                        }
+
                         // Autonomous Agent Pop-up Pill
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(LumaCyan.copy(alpha = 0.18f))
-                                .border(1.dp, LumaCyan.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(com.example.ui.theme.RisoBlue)
+                                .border(1.5.dp, risoTheme.inkColor, RoundedCornerShape(4.dp))
                                 .clickable(
                                     role = Role.Button,
                                     onClick = {
@@ -229,17 +270,18 @@ fun HomeScreen(
                             Icon(
                                 imageVector = Icons.Default.SmartToy,
                                 contentDescription = "AI Agent",
-                                tint = LumaCyan,
+                                tint = Color(0xFFFDFBF6),
                                 modifier = Modifier.size(13.dp)
                             )
                             Spacer(modifier = Modifier.width(3.dp))
                             Text(
-                                text = "Agent",
+                                text = "AGENT",
                                 style = TextStyle(
-                                    fontFamily = EditorialMonoFontFamily,
+                                    fontFamily = EditorialSansFontFamily,
                                     fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = LumaCyan
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 0.8.sp,
+                                    color = Color(0xFFFDFBF6)
                                 ),
                                 maxLines = 1
                             )
@@ -248,9 +290,9 @@ fun HomeScreen(
                         // Private On-device Pill
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(LumaSurfaceElevated)
-                                .border(1.dp, LumaBorderSubtle, RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(com.example.ui.theme.RisoCard)
+                                .border(1.5.dp, com.example.ui.theme.RisoInk, RoundedCornerShape(4.dp))
                                 .clickable(
                                     role = Role.Button,
                                     onClick = {
@@ -264,17 +306,18 @@ fun HomeScreen(
                             Icon(
                                 imageVector = Icons.Default.Shield,
                                 contentDescription = "On-device security",
-                                tint = LumaTextSecondary,
+                                tint = com.example.ui.theme.RisoInk,
                                 modifier = Modifier.size(12.dp)
                             )
                             Spacer(modifier = Modifier.width(3.dp))
                             Text(
-                                text = "Vault",
+                                text = "VAULT",
                                 style = TextStyle(
-                                    fontFamily = EditorialMonoFontFamily,
+                                    fontFamily = EditorialSansFontFamily,
                                     fontSize = 10.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = LumaTextSecondary
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 0.8.sp,
+                                    color = com.example.ui.theme.RisoInk
                                 ),
                                 maxLines = 1
                             )

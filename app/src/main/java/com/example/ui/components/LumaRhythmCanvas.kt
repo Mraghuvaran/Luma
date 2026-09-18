@@ -125,6 +125,8 @@ fun LumaRhythmCanvas(
         Spacer(modifier = Modifier.height(16.dp))
 
         // Interactive Canvas
+        val textMutedColor = LumaTextMuted
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -204,7 +206,7 @@ fun LumaRhythmCanvas(
 
                     val isSelected = i == selectedIndex
                     val nodeRadius = if (isSelected) 6.dp.toPx() else 3.5.dp.toPx()
-                    val nodeColor = if (isSelected) LumaCyan else LumaTextMuted
+                    val nodeColor = if (isSelected) LumaCyan else textMutedColor
 
                     // Meeting density halo if meeting hours > 2.5h
                     if (p.meetingHours >= 2.5f) {

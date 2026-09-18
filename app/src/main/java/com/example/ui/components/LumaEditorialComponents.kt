@@ -66,28 +66,30 @@ import com.example.ui.theme.LumaTextMuted
 import com.example.ui.theme.LumaTextPrimary
 import com.example.ui.theme.LumaTextSecondary
 import com.example.ui.theme.LumaViolet
+import com.example.ui.theme.RisoInk
+import com.example.ui.theme.RisoInkSoft
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
- * High-precision hairline horizontal divider with architectural presence.
+ * High-precision 2px solid ink rule divider with architectural print presence.
  */
 @Composable
 fun EditorialHairline(
     modifier: Modifier = Modifier,
-    color: Color = LumaBorderSubtle
+    color: Color = RisoInk
 ) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(1.dp)
+            .height(2.dp)
             .background(color)
     )
 }
 
 /**
- * Editorial Section Header with numbering kicker, serif display title, and hairline rule.
+ * Editorial Section Header with numbering kicker, serif display title, and 2dp ink rule.
  * Replaces generic container headers with an authorial monograph structure.
  */
 @Composable
@@ -101,7 +103,7 @@ fun EditorialSectionHeader(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 14.dp)
+            .padding(vertical = 12.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -112,11 +114,11 @@ fun EditorialSectionHeader(
                 Text(
                     text = number.uppercase(),
                     style = TextStyle(
-                        fontFamily = EditorialMonoFontFamily,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 1.6.sp,
-                        color = LumaTextMuted
+                        fontFamily = EditorialSansFontFamily,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.8.sp,
+                        color = RisoInkSoft
                     )
                 )
                 Spacer(modifier = Modifier.height(4.dp))
@@ -125,9 +127,9 @@ fun EditorialSectionHeader(
                     style = TextStyle(
                         fontFamily = EditorialSerifFontFamily,
                         fontSize = 24.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         lineHeight = 28.sp,
-                        color = LumaTextPrimary
+                        color = RisoInk
                     )
                 )
             }
@@ -144,12 +146,12 @@ fun EditorialSectionHeader(
                 style = TextStyle(
                     fontFamily = EditorialSansFontFamily,
                     fontSize = 13.sp,
-                    color = LumaTextSecondary,
+                    color = RisoInkSoft,
                     lineHeight = 18.sp
                 )
             )
         }
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
         EditorialHairline()
     }
 }

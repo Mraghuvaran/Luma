@@ -177,13 +177,18 @@ fun LumaConstellationCanvas(
             Spacer(modifier = Modifier.height(14.dp))
 
             // The Clean Graph Canvas
+            val borderSubtleColor = LumaBorderSubtle
+            val surfaceHighlightColor = LumaSurfaceHighlight
+            val surfaceElevatedColor = LumaSurfaceElevated
+            val deepNavyColor = LumaDeepNavy
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(210.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(LumaDeepNavy)
-                    .border(1.dp, LumaBorderSubtle, RoundedCornerShape(12.dp))
+                    .background(deepNavyColor)
+                    .border(1.dp, borderSubtleColor, RoundedCornerShape(12.dp))
             ) {
                 Canvas(
                     modifier = Modifier
@@ -225,7 +230,7 @@ fun LumaConstellationCanvas(
 
                     // Subtle geometric reference guide rings
                     drawCircle(
-                        color = LumaBorderSubtle.copy(alpha = 0.5f),
+                        color = borderSubtleColor.copy(alpha = 0.5f),
                         radius = maxRadius * 0.85f,
                         center = center,
                         style = Stroke(width = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 8f), 0f))
@@ -247,7 +252,7 @@ fun LumaConstellationCanvas(
                         val isSelected = edge == selectedEdge
 
                         val strokeWidth = if (isSelected) 2.5.dp.toPx() else 1.2.dp.toPx()
-                        val edgeColor = if (isSelected) LumaCyan else LumaBorderSubtle.copy(alpha = 0.8f)
+                        val edgeColor = if (isSelected) LumaCyan else borderSubtleColor.copy(alpha = 0.8f)
 
                         drawLine(
                             color = edgeColor,
@@ -259,7 +264,7 @@ fun LumaConstellationCanvas(
 
                     // Center subtle anchor point
                     drawCircle(
-                        color = LumaSurfaceHighlight,
+                        color = surfaceHighlightColor,
                         radius = 4.dp.toPx(),
                         center = center
                     )
@@ -280,7 +285,7 @@ fun LumaConstellationCanvas(
 
                         // Node disc
                         drawCircle(
-                            color = LumaSurfaceElevated,
+                            color = surfaceElevatedColor,
                             radius = 10.dp.toPx(),
                             center = pos
                         )

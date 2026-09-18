@@ -71,6 +71,10 @@ fun LumaMarkdownRenderer(
 ) {
     val context = LocalContext.current
     val parsedBlocks = parseMarkdownBlocks(markdown)
+    val textMutedColor = LumaTextMuted
+    val textSecondaryColor = LumaTextSecondary
+    val borderSubtleColor = LumaBorderSubtle
+    val surfaceElevatedColor = LumaSurfaceElevated
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -172,13 +176,13 @@ fun LumaMarkdownRenderer(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
                             .background(codeBackgroundColor)
-                            .border(1.dp, LumaBorderSubtle, RoundedCornerShape(8.dp))
+                            .border(1.dp, borderSubtleColor, RoundedCornerShape(8.dp))
                     ) {
                         // Header bar
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(LumaSurfaceElevated)
+                                .background(surfaceElevatedColor)
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
@@ -188,7 +192,7 @@ fun LumaMarkdownRenderer(
                                 style = TextStyle(
                                     fontFamily = EditorialMonoFontFamily,
                                     fontSize = 10.sp,
-                                    color = LumaTextMuted,
+                                    color = textMutedColor,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             )
@@ -203,7 +207,7 @@ fun LumaMarkdownRenderer(
                                 Icon(
                                     imageVector = Icons.Default.ContentCopy,
                                     contentDescription = "Copy code",
-                                    tint = LumaTextMuted,
+                                    tint = textMutedColor,
                                     modifier = Modifier.size(13.dp)
                                 )
                             }
@@ -234,7 +238,7 @@ fun LumaMarkdownRenderer(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(6.dp))
-                            .background(LumaSurfaceElevated)
+                            .background(surfaceElevatedColor)
                             .padding(8.dp)
                     ) {
                         Box(
@@ -248,18 +252,18 @@ fun LumaMarkdownRenderer(
                         Icon(
                             imageVector = Icons.Default.FormatQuote,
                             contentDescription = null,
-                            tint = LumaTextMuted,
+                            tint = textMutedColor,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = parseInlineFormatting(block.text, accentColor, LumaTextSecondary),
+                            text = parseInlineFormatting(block.text, accentColor, textSecondaryColor, codeBackgroundColor, textMutedColor),
                             style = TextStyle(
                                 fontFamily = EditorialSansFontFamily,
                                 fontSize = 12.sp,
                                 fontStyle = FontStyle.Italic,
                                 lineHeight = 17.sp,
-                                color = LumaTextSecondary
+                                color = textSecondaryColor
                             ),
                             modifier = Modifier.weight(1f)
                         )
@@ -268,7 +272,7 @@ fun LumaMarkdownRenderer(
 
                 is MarkdownBlock.HorizontalRule -> {
                     HorizontalDivider(
-                        color = LumaBorderSubtle,
+                        color = borderSubtleColor,
                         thickness = 1.dp,
                         modifier = Modifier.padding(vertical = 4.dp)
                     )
@@ -462,7 +466,9 @@ private fun parseMarkdownBlocks(markdown: String): List<MarkdownBlock> {
 private fun parseInlineFormatting(
     text: String,
     accentColor: Color,
-    defaultColor: Color
+    defaultColor: Color,
+    codeBgColor: Color = Color(0xFF1E1D19),
+    mutedColor: Color = Color(0xFFA8A296)
 ): AnnotatedString {
     return buildAnnotatedString {
         var cursor = 0
@@ -479,7 +485,7 @@ private fun parseInlineFormatting(
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.SemiBold,
                             color = accentColor,
-                            background = LumaDeepNavy
+                            background = codeBgColor
                         )
                     )
                     append(" $codeContent ")
@@ -521,7 +527,7 @@ private fun parseInlineFormatting(
                 val end = text.indexOf("~~", cursor + 2)
                 if (end != -1) {
                     val content = text.substring(cursor + 2, end)
-                    pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, color = LumaTextMuted))
+                    pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough, color = mutedColor))
                     append(content)
                     pop()
                     cursor = end + 2

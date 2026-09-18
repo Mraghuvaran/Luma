@@ -1,49 +1,157 @@
 package com.example.ui.theme
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 
 // =========================================================================
-// Luma Editorial Personal OS Color System
-// Inspired by high-end publication monographs, architectural studios, and
-// precision timepieces. Moves away from generic Material saturated pastels
-// into a warm, grounded, monastic dark palette.
+// Riso Print Design System Tokens
+// Anchored in physical risograph screen-printing traditions:
+// 1. Flat fluorescent inks (no gradients, ever)
+// 2. Physical stock & paper tones (Paper #F5F1E8, Card #FDFBF6)
+// 3. Deep print ink & soft ink (Ink #1C1A17, Ink Soft #6B6459)
+// 4. Solid offset shadows, halftone dot shading, and misregistered overprints
 // =========================================================================
 
-// Foundational Obsidian & Architectural Stone Surfaces
-val LumaObsidian = Color(0xFF0E0F13)           // Warm Noir Canvas (non-clipping deep background)
-val LumaDeepNavy = Color(0xFF14151B)           // Recessed Base Tile / Card Underlay
-val LumaSurface = Color(0xFF1A1C24)            // Primary Architectural Tile Surface
-val LumaSurfaceElevated = Color(0xFF22242F)    // Elevated Surface for Active Panels & Sheets
-val LumaSurfaceHighlight = Color(0xFF2A2D3A)   // Interactive Hover & Focused Container Fill
-val LumaSurfaceGlow = Color(0xFF333747)        // Subtle Structural Rim Accent
+// Stock & Ink - Light Theme (Day Press / Uncoated Cream Stock)
+val RisoPaperLight = Color(0xFFF5F1E8)         // Warm Uncoated Print Stock
+val RisoCardLight = Color(0xFFFDFBF6)          // Bright Cardstock
+val RisoInkLight = Color(0xFF1C1A17)           // Pure Deep Carbon Ink
+val RisoInkSoftLight = Color(0xFF6B6459)       // Diluted / Half-Tone Soft Ink
 
-// Editorial Typography Tones (Warm print-ink & archival parchment)
-val LumaTextPrimary = Color(0xFFF5F4F0)        // Editorial Warm Parchment (High legibility, zero eye fatigue)
-val LumaTextSecondary = Color(0xFFA3A6B4)      // Cool Zinc Muted Body
-val LumaTextMuted = Color(0xFF6E7282)          // Subdued Caption & Timestamp Slate
-val LumaChampagne = Color(0xFFEDE3D2)          // Warm Editorial Cream Accent
+// Stock & Ink - Dark Theme (Night Press / Matte Carbon Board & Inverted Opaque Inks)
+val RisoPaperDark = Color(0xFF141311)          // Deep Matte Carbon Paper Board
+val RisoCardDark = Color(0xFF1E1D19)           // Elevated Charcoal Print Plate
+val RisoInkDark = Color(0xFFF5F1E8)            // Cream Opaque Surface Ink
+val RisoInkSoftDark = Color(0xFFA8A296)        // Muted Bone Sub-Ink Wash
 
-// Architectural Hairlines & Structural Dividers
-val LumaBorderSubtle = Color(0xFF252834)       // Precision 1px Hairline Frame
-val LumaBorderGlowing = Color(0xFF383C4D)      // Focused / Selected Contour
-val LumaGlassFill = Color(0xCC1A1C24)          // Monastic semi-translucent backdrop
+// Default References for non-composable fallbacks
+val RisoPaperDefault = RisoPaperLight
+val RisoCardDefault = RisoCardLight
+val RisoInkDefault = RisoInkLight
+val RisoInkSoftDefault = RisoInkSoftLight
+val RisoPaperWarm = Color(0xFFFAF7F0)     // Warm Vanilla Stock
+val RisoPaperNewsprint = Color(0xFFEAE5D9) // Heavy Tooth Newsprint Stock
 
-// Restrained Editorial Domain Accents (Natural, deliberate, non-neon)
-val LumaCyan = Color(0xFF4F6BF5)               // French Ultramarine / Lapis — Synthesis & Overview
-val LumaCyanSoft = Color(0xFF3B56E0)
-val LumaViolet = Color(0xFF9676ED)             // Heather Iris — Introspection & Cognitive Garden
-val LumaVioletSoft = Color(0xFF825CE0)
-val LumaMint = Color(0xFF28B485)               // Nordic Spruce & Sage — Financial Vitality & Resilience
-val LumaMintSoft = Color(0xFF209A70)
-val LumaAmber = Color(0xFFE5A138)              // Solar Ochre & Honey — Natural Rhythm & Time Flow
-val LumaAmberSoft = Color(0xFFCC8C2D)
-val LumaCoral = Color(0xFFE8586E)              // Persian Rose & Terracotta — Calibrated Decisions & Alerts
+// 8 Fluorescent Inks
+val RisoPink = Color(0xFFFF48B0)          // Fluorescent Pink
+val RisoBlue = Color(0xFF2E5BFF)          // Federal / Process Blue
+val RisoYellow = Color(0xFFFFC800)        // Sunflower / Process Yellow
+val RisoGreen = Color(0xFF00A95C)         // Vibrant Kelly Green
+val RisoOrange = Color(0xFFFF6B35)        // Bright Orange
+val RisoViolet = Color(0xFF7B4DFF)        // Fluorescent Violet
+val RisoTeal = Color(0xFF00B4A6)          // Medium Teal / Seafoam
+val RisoSlate = Color(0xFF8A8578)         // Muted Slate
+
+// Semantic Inks
+val RisoIncome = Color(0xFF00874A)        // Semantic Ledger Positive
+val RisoExpense = Color(0xFFD63A1E)       // Semantic Ledger Debit
+
+// -------------------------------------------------------------------------
+// Theme Compatibility Reactive Tokens (Seamless Day / Night Adaptability)
+// -------------------------------------------------------------------------
+val RisoPaper: Color
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalRisoTheme.current.paperColor
+
+val RisoCard: Color
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalRisoTheme.current.cardColor
+
+val RisoInk: Color
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalRisoTheme.current.inkColor
+
+val RisoInkSoft: Color
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalRisoTheme.current.inkSoftColor
+
+val LumaObsidian: Color
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalRisoTheme.current.paperColor
+
+val LumaDeepNavy: Color
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalRisoTheme.current.cardColor
+
+val LumaSurface: Color
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalRisoTheme.current.cardColor
+
+val LumaSurfaceElevated: Color
+    @Composable
+    @ReadOnlyComposable
+    get() = if (LocalRisoTheme.current.isDark) Color(0xFF24221E) else Color(0xFFFAF7F0)
+
+val LumaSurfaceHighlight: Color
+    @Composable
+    @ReadOnlyComposable
+    get() = if (LocalRisoTheme.current.isDark) Color(0xFF2E2C26) else Color(0xFFEFE9DC)
+
+val LumaSurfaceGlow: Color
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalRisoTheme.current.inkColor
+
+val LumaTextPrimary: Color
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalRisoTheme.current.inkColor
+
+val LumaTextSecondary: Color
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalRisoTheme.current.inkSoftColor
+
+val LumaTextMuted: Color
+    @Composable
+    @ReadOnlyComposable
+    get() = if (LocalRisoTheme.current.isDark) Color(0xFFA8A296) else Color(0xFF8E877B)
+
+val LumaChampagne: Color
+    @Composable
+    @ReadOnlyComposable
+    get() = if (LocalRisoTheme.current.isDark) Color(0xFFFFD95A) else RisoYellow
+
+val LumaBorderSubtle: Color
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalRisoTheme.current.inkColor
+
+val LumaBorderGlowing: Color
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalRisoTheme.current.primaryAccent
+
+val LumaGlassFill: Color
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalRisoTheme.current.cardColor
+
+val LumaCyan = RisoBlue                   // Blueprint / Snapshot domain
+val LumaCyanSoft = Color(0xFF1F44D4)
+val LumaViolet = RisoViolet               // Cognitive / Mind domain
+val LumaVioletSoft = Color(0xFF6536E4)
+val LumaMint = RisoIncome                 // Money domain
+val LumaMintSoft = Color(0xFF006B3A)
+val LumaAmber = RisoOrange                // Time domain
+val LumaAmberSoft = Color(0xFFDE531E)
+val LumaCoral = RisoExpense               // Decision domain
 
 // Material 3 Fallback tokens
-val Purple80 = LumaViolet
-val PurpleGrey80 = LumaTextSecondary
-val Pink80 = LumaCoral
-val Purple40 = LumaVioletSoft
-val PurpleGrey40 = LumaTextMuted
-val Pink40 = LumaCoral
+val Purple80 = RisoViolet
+val PurpleGrey80 = RisoInkSoftLight
+val Pink80 = RisoPink
+val Purple40 = RisoViolet
+val PurpleGrey40 = RisoInkSoftLight
+val Pink40 = RisoPink
+
+
 

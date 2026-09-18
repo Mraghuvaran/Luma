@@ -134,14 +134,18 @@ fun DecisionCalibrationCanvas(
 
             Spacer(modifier = Modifier.height(14.dp))
 
+            val borderSubtleColor = LumaBorderSubtle
+            val textMutedColor = LumaTextMuted
+            val chartBgColor = LumaSurfaceElevated
+
             // Calibration Chart
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(180.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xFF080C14))
-                    .border(1.dp, LumaBorderSubtle, RoundedCornerShape(16.dp))
+                    .background(chartBgColor)
+                    .border(1.dp, borderSubtleColor, RoundedCornerShape(16.dp))
                     .padding(16.dp)
             ) {
                 Canvas(modifier = Modifier.matchParentSize()) {
@@ -153,14 +157,14 @@ fun DecisionCalibrationCanvas(
                     for (i in 0..steps) {
                         val y = h * (1f - i.toFloat() / steps)
                         drawLine(
-                            color = LumaBorderSubtle.copy(alpha = 0.4f),
+                            color = borderSubtleColor.copy(alpha = 0.4f),
                             start = Offset(0f, y),
                             end = Offset(w, y),
                             strokeWidth = 1f
                         )
                         val x = w * (i.toFloat() / steps)
                         drawLine(
-                            color = LumaBorderSubtle.copy(alpha = 0.4f),
+                            color = borderSubtleColor.copy(alpha = 0.4f),
                             start = Offset(x, 0f),
                             end = Offset(x, h),
                             strokeWidth = 1f
@@ -169,7 +173,7 @@ fun DecisionCalibrationCanvas(
 
                     // 2. Draw Ideal 45-degree Perfect Calibration Line (Dashed)
                     drawLine(
-                        color = LumaTextMuted.copy(alpha = 0.5f),
+                        color = textMutedColor.copy(alpha = 0.5f),
                         start = Offset(0f, h),
                         end = Offset(w, 0f),
                         strokeWidth = 1.5.dp.toPx(),
