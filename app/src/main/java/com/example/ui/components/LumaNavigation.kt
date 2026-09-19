@@ -59,13 +59,24 @@ import com.example.ui.theme.RisoTeal
 import com.example.ui.theme.RisoViolet
 import com.example.ui.theme.RisoYellow
 
-enum class LumaLens(val label: String) {
-    SNAPSHOT("Snapshot"),
-    MONEY("Money"),
-    TIME("Time"),
-    MIND("Mind"),
-    PATTERNS("Patterns"),
-    MIRROR("Mirror")
+enum class LumaLens(val label: String, val route: String) {
+    SNAPSHOT("Snapshot", "snapshot"),
+    MONEY("Money", "money"),
+    TIME("Time", "time"),
+    MIND("Thoughts", "thoughts"),
+    PATTERNS("Patterns", "patterns"),
+    MIRROR("Mirror", "mirror");
+
+    companion object {
+        fun fromRoute(route: String?): LumaLens = when (route) {
+            MONEY.route -> MONEY
+            TIME.route -> TIME
+            MIND.route -> MIND
+            PATTERNS.route -> PATTERNS
+            MIRROR.route -> MIRROR
+            else -> SNAPSHOT
+        }
+    }
 }
 
 /**
@@ -102,7 +113,7 @@ fun LumaNavigationDock(
                 modifier = Modifier
                     .matchParentSize()
                     .offset(x = shadowOffset, y = shadowOffset)
-                    .background(RisoInk, shape)
+                    .background(if (risoTheme.isDark) Color(0xFF000000) else risoTheme.inkColor, shape)
             )
 
             // Foreground Dock
@@ -111,7 +122,7 @@ fun LumaNavigationDock(
                     .fillMaxWidth()
                     .clip(shape)
                     .background(risoTheme.cardColor, shape)
-                    .border(2.dp, RisoInk, shape)
+                    .border(2.dp, risoTheme.borderInkColor, shape)
                     .padding(horizontal = 4.dp, vertical = 4.dp)
                     .animateContentSize(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -162,7 +173,7 @@ fun LumaNavigationDock(
                         .size(36.dp)
                         .clip(RoundedCornerShape(3.dp))
                         .background(risoTheme.primaryAccent)
-                        .border(1.5.dp, RisoInk, RoundedCornerShape(3.dp))
+                        .border(1.5.dp, risoTheme.borderInkColor, RoundedCornerShape(3.dp))
                         .clickable(
                             role = Role.Button,
                             onClick = {
@@ -176,7 +187,7 @@ fun LumaNavigationDock(
                     Icon(
                         imageVector = Icons.Default.Add,
                         contentDescription = "New entry",
-                        tint = RisoInk,
+                        tint = if (risoTheme.isDark) Color(0xFF1C1A17) else Color(0xFFFDFBF6),
                         modifier = Modifier.size(20.dp)
                     )
                 }

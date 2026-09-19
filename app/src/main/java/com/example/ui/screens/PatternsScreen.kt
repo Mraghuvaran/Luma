@@ -48,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,6 +59,8 @@ import com.example.ui.components.DomainBadge
 import com.example.ui.components.InsightCard
 import com.example.ui.components.LumaButton
 import com.example.ui.components.LumaConstellationCanvas
+import com.example.ui.theme.EditorialMonoFontFamily
+import com.example.ui.theme.EditorialSerifFontFamily
 import com.example.ui.theme.LocalLumaAdaptiveScale
 import com.example.ui.theme.LumaAmber
 import com.example.ui.theme.LumaBorderGlowing
@@ -131,74 +134,78 @@ fun PatternsScreen(
         ) {
         // 1. Header
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Pattern Analysis",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = LumaTextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Life Correlations",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = LumaTextPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(LumaSurfaceElevated)
-                        .border(1.dp, LumaBorderSubtle, RoundedCornerShape(8.dp))
-                        .clickable {
-                            scope.launch {
-                                isScanning = true
-                                scanCompletedMessage = null
-                                delay(900)
-                                isScanning = false
-                                scanCompletedMessage = "Analysis updated: 4 cross-domain correlations found."
-                            }
-                        }
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                        .testTag("run_deep_scan_button"),
-                    contentAlignment = Alignment.Center
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (isScanning) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(13.dp),
-                                color = LumaCyan,
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.Cached,
-                                contentDescription = null,
-                                tint = LumaTextPrimary,
-                                modifier = Modifier.size(15.dp)
+                    Text(
+                        text = "PATTERN ANALYSIS",
+                        style = TextStyle(
+                            fontFamily = EditorialMonoFontFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 1.1.sp,
+                            color = LumaTextMuted
+                        )
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(LumaSurfaceElevated)
+                            .border(1.dp, LumaBorderSubtle, RoundedCornerShape(8.dp))
+                            .clickable {
+                                scope.launch {
+                                    isScanning = true
+                                    scanCompletedMessage = null
+                                    delay(900)
+                                    isScanning = false
+                                    scanCompletedMessage = "Analysis updated: 4 cross-domain correlations found."
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                            .testTag("run_deep_scan_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (isScanning) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(13.dp),
+                                    color = LumaCyan,
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Cached,
+                                    contentDescription = null,
+                                    tint = LumaTextPrimary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isScanning) "Analyzing..." else "Refresh",
+                                color = LumaTextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
                             )
                         }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (isScanning) "Analyzing..." else "Refresh",
-                            color = LumaTextPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium
-                        )
                     }
                 }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Text(
+                    text = "Life Correlations",
+                    style = TextStyle(
+                        fontFamily = EditorialSerifFontFamily,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = LumaTextPrimary
+                    )
+                )
             }
         }
 
@@ -306,14 +313,34 @@ fun PatternsScreen(
             )
         }
 
-        items(filteredInsights, key = { it.id }) { insight ->
-            InsightCard(
-                insight = insight,
-                onExploreEvidence = { onExploreInsight(insight) },
-                onDismiss = { onDismissInsight(insight.id) },
-                onSave = { onSaveInsight(insight.id) },
-                onCorrect = { onCorrectInsight(insight) }
-            )
+        if (filteredInsights.isEmpty()) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(LumaSurface)
+                        .border(1.dp, LumaBorderSubtle, RoundedCornerShape(14.dp))
+                        .padding(22.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (selectedDomainFilter == "All") "No cross-domain patterns identified yet. Record more expenses, time, and thoughts." else "No patterns found for domain \"$selectedDomainFilter\".",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LumaTextMuted
+                    )
+                }
+            }
+        } else {
+            items(filteredInsights, key = { it.id }) { insight ->
+                InsightCard(
+                    insight = insight,
+                    onExploreEvidence = { onExploreInsight(insight) },
+                    onDismiss = { onDismissInsight(insight.id) },
+                    onSave = { onSaveInsight(insight.id) },
+                    onCorrect = { onCorrectInsight(insight) }
+                )
+            }
         }
     }
     }

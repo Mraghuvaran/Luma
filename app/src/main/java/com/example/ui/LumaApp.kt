@@ -89,6 +89,15 @@ import com.example.ui.theme.LumaTextPrimary
 import com.example.ui.theme.LumaTextSecondary
 import com.example.ui.theme.LumaViolet
 import androidx.compose.material3.windowsizeclass.WindowSizeClass
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.example.service.AuthManager
+import com.example.ui.screens.AuthScreen
 import com.example.ui.viewmodel.LumaViewModel
 
 import com.example.ui.screens.dialogs.InspectableItem
@@ -104,7 +113,12 @@ fun LumaApp(
     viewModel: LumaViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    var currentLens by remember { mutableStateOf(LumaLens.SNAPSHOT) }
+    val context = LocalContext.current
+    val authManager = remember { AuthManager(context) }
+    val navController = rememberNavController()
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route ?: LumaLens.SNAPSHOT.route
+    val currentLens = LumaLens.fromRoute(currentRoute)
 
     // Dialog & Sheet states
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -144,21 +158,24 @@ fun LumaApp(
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.statusBars)
             ) {
-                Crossfade(
-                    targetState = currentLens,
-                    animationSpec = tween(300),
-                    label = "lens_crossfade",
+                NavHost(
+                    navController = navController,
+                    startDestination = LumaLens.SNAPSHOT.route,
                     modifier = Modifier.fillMaxSize()
-                ) { lens ->
-                    when (lens) {
-                        LumaLens.SNAPSHOT -> HomeScreen(
+                ) {
+                    composable(LumaLens.SNAPSHOT.route) {
+                        HomeScreen(
                             uiState = uiState,
                             onExploreInsight = { selectedInsightForDetail = it },
                             onDismissInsight = { viewModel.dismissInsight(it) },
                             onSaveInsight = { viewModel.saveInsight(it) },
                             onCorrectInsight = { selectedInsightForDetail = it },
                             onOpenAddExpense = { showAddExpenseDialog = true },
-                            onNavigateToMirror = { currentLens = LumaLens.MIRROR },
+                            onNavigateToMirror = {
+                                navController.navigate(LumaLens.MIRROR.route) {
+                                    launchSingleTop = true
+                                }
+                            },
                             dao = viewModel.getDao(),
                             onFileNaturalLanguageInput = { rawText, callback ->
                                 viewModel.parseAndFileNaturalLanguageInput(rawText, callback)
@@ -170,10 +187,17 @@ fun LumaApp(
                             onOpenDesignSpec = {
                                 coroutineScope.launch { drawerState.open() }
                             },
+                            onOpenAuth = {
+                                navController.navigate("auth") {
+                                    launchSingleTop = true
+                                }
+                            },
                             onInspectExpense = { inspectedItem = InspectableItem.Expense(it) },
                             onInspectThought = { inspectedItem = InspectableItem.Thought(it) }
                         )
-                        LumaLens.MONEY -> MoneyScreen(
+                    }
+                    composable(LumaLens.MONEY.route) {
+                        MoneyScreen(
                             uiState = uiState,
                             onOpenAddExpense = { showAddExpenseDialog = true },
                             onContributeGoal = { id, amt -> viewModel.contributeToGoal(id, amt) },
@@ -181,12 +205,17 @@ fun LumaApp(
                             onInspectExpense = { inspectedItem = InspectableItem.Expense(it) },
                             onInspectGoal = { inspectedItem = InspectableItem.Goal(it) }
                         )
-                        LumaLens.TIME -> TimeScreen(
+                    }
+                    composable(LumaLens.TIME.route) {
+                        TimeScreen(
                             uiState = uiState,
                             onOpenSourceSettings = { showIntegrationsHub = true },
+                            onOpenAddActivity = { showAddActivityDialog = true },
                             onInspectActivity = { inspectedItem = InspectableItem.Activity(it) }
                         )
-                        LumaLens.MIND -> MindScreen(
+                    }
+                    composable(LumaLens.MIND.route) {
+                        MindScreen(
                             uiState = uiState,
                             onOpenAddThought = { showAddThoughtDialog = true },
                             onOpenAddDecision = { showAddDecisionDialog = true },
@@ -197,14 +226,18 @@ fun LumaApp(
                             onInspectThought = { inspectedItem = InspectableItem.Thought(it) },
                             onInspectDecision = { inspectedItem = InspectableItem.Decision(it) }
                         )
-                        LumaLens.PATTERNS -> PatternsScreen(
+                    }
+                    composable(LumaLens.PATTERNS.route) {
+                        PatternsScreen(
                             uiState = uiState,
                             onExploreInsight = { selectedInsightForDetail = it },
                             onDismissInsight = { viewModel.dismissInsight(it) },
                             onSaveInsight = { viewModel.saveInsight(it) },
                             onCorrectInsight = { selectedInsightForDetail = it }
                         )
-                        LumaLens.MIRROR -> MirrorScreen(
+                    }
+                    composable(LumaLens.MIRROR.route) {
+                        MirrorScreen(
                             uiState = uiState,
                             onOpenSourceConsent = { selectedSourceForConsent = it },
                             onOpenReflectionReport = { showReflectionReport = true },
@@ -214,15 +247,42 @@ fun LumaApp(
                             onInspectChapter = { inspectedItem = InspectableItem.Chapter(it) }
                         )
                     }
+                    composable("auth") {
+                        AuthScreen(
+                            authManager = authManager,
+                            onNavigateBack = { navController.popBackStack() },
+                            onNavigateToModule = { targetRoute ->
+                                navController.navigate(targetRoute) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            }
+                        )
+                    }
                 }
 
                 // Floating Navigation Dock
-                LumaNavigationDock(
-                    currentLens = currentLens,
-                    onLensSelect = { currentLens = it },
-                    onQuickActionClick = { showQuickActionSheet = true },
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                )
+                if (currentRoute != "auth") {
+                    LumaNavigationDock(
+                        currentLens = currentLens,
+                        onLensSelect = { lens ->
+                            if (currentRoute != lens.route) {
+                                navController.navigate(lens.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            }
+                        },
+                        onQuickActionClick = { showQuickActionSheet = true },
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
+                }
             }
         }
     }
@@ -237,7 +297,9 @@ fun LumaApp(
             onSelectDecision = { showAddDecisionDialog = true },
             onSelectChapter = { showAddChapterDialog = true },
             onSelectReport = { showReflectionReport = true },
-            onSelectVault = { showSovereignVault = true },
+            onSelectVault = {
+                navController.navigate("auth") { launchSingleTop = true }
+            },
             onSelectIntegrations = { showIntegrationsHub = true },
             onSelectAgentChat = { showAgentChatDialog = true }
         )

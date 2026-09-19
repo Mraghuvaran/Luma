@@ -37,12 +37,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.TimeActivityEntity
 import com.example.ui.components.DomainBadge
+import com.example.ui.components.LumaButton
+import com.example.ui.theme.EditorialMonoFontFamily
+import com.example.ui.theme.EditorialSerifFontFamily
 import com.example.ui.theme.LocalLumaAdaptiveScale
 import com.example.ui.theme.LumaAmber
 import com.example.ui.theme.LumaBorderSubtle
@@ -69,6 +73,7 @@ import java.util.Locale
 fun TimeScreen(
     uiState: LumaUiState,
     onOpenSourceSettings: () -> Unit,
+    onOpenAddActivity: (() -> Unit)? = null,
     onInspectActivity: ((TimeActivityEntity) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -105,57 +110,73 @@ fun TimeScreen(
         ) {
         // 1. Header
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Schedule & Rhythm",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = LumaTextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Time Architecture",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = LumaTextPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                // Calendar source sync status pill
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(LumaSurface)
-                        .border(1.dp, LumaBorderSubtle, RoundedCornerShape(8.dp))
-                        .clickable(onClick = onOpenSourceSettings)
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.CalendarMonth,
-                            contentDescription = null,
-                            tint = LumaAmber,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Calendar: Live",
-                            color = LumaTextPrimary,
+                    Text(
+                        text = "SCHEDULE & RHYTHM",
+                        style = TextStyle(
+                            fontFamily = EditorialMonoFontFamily,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 1.1.sp,
+                            color = LumaTextMuted
                         )
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        // Calendar source sync status pill
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(LumaSurfaceElevated)
+                                .border(1.dp, LumaAmber.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                                .clickable(onClick = onOpenSourceSettings)
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.CalendarMonth,
+                                    contentDescription = null,
+                                    tint = LumaAmber,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = "Calendar: Live",
+                                    color = LumaTextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+
+                        if (onOpenAddActivity != null) {
+                            LumaButton(
+                                text = "+ Log",
+                                onClick = onOpenAddActivity,
+                                isPrimary = true,
+                                accentColor = LumaAmber,
+                                modifier = Modifier.testTag("time_add_button")
+                            )
+                        }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Text(
+                    text = "Time Architecture",
+                    style = TextStyle(
+                        fontFamily = EditorialSerifFontFamily,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = LumaTextPrimary
+                    )
+                )
             }
         }
 
@@ -273,11 +294,31 @@ fun TimeScreen(
             )
         }
 
-        items(uiState.activities, key = { it.id }) { activity ->
-            ActivityStreamItem(
-                activity = activity,
-                onClick = { onInspectActivity?.invoke(activity) }
-            )
+        if (uiState.activities.isEmpty()) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(LumaSurface)
+                        .border(1.dp, LumaBorderSubtle, RoundedCornerShape(14.dp))
+                        .padding(22.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "No focus blocks or events recorded yet. Sync your device calendar or tap + Log to track deep work.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LumaTextMuted
+                    )
+                }
+            }
+        } else {
+            items(uiState.activities, key = { it.id }) { activity ->
+                ActivityStreamItem(
+                    activity = activity,
+                    onClick = { onInspectActivity?.invoke(activity) }
+                )
+            }
         }
     }
     }

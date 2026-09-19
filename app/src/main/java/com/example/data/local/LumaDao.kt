@@ -78,6 +78,9 @@ interface LumaDao {
     @Query("SELECT * FROM thoughts ORDER BY timestamp DESC LIMIT :limit")
     fun getRecentThoughts(limit: Int = 10): Flow<List<ThoughtEntity>>
 
+    @Query("SELECT * FROM thoughts WHERE timestamp >= :sinceTimestamp ORDER BY timestamp DESC")
+    fun getThoughtsSince(sinceTimestamp: Long): Flow<List<ThoughtEntity>>
+
     @Query("SELECT * FROM thoughts WHERE content LIKE '%' || :query || '%' OR tags LIKE '%' || :query || '%' ORDER BY timestamp DESC")
     fun searchThoughts(query: String): Flow<List<ThoughtEntity>>
 
@@ -109,6 +112,9 @@ interface LumaDao {
     // === DECISIONS ===
     @Query("SELECT * FROM decisions ORDER BY timestamp DESC")
     fun getAllDecisions(): Flow<List<DecisionEntity>>
+
+    @Query("SELECT * FROM decisions WHERE timestamp >= :sinceTimestamp ORDER BY timestamp DESC")
+    fun getDecisionsSince(sinceTimestamp: Long): Flow<List<DecisionEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertDecision(decision: DecisionEntity): Long

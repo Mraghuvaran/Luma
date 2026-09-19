@@ -57,6 +57,7 @@ class RisoThemeController(
     var paperColor by mutableStateOf(initialPaper)
     var cardColor by mutableStateOf(initialCard)
     var inkColor by mutableStateOf(initialInk)
+    val borderInkColor: Color get() = inkColor
     var inkSoftColor by mutableStateOf(initialInkSoft)
     var primaryAccent by mutableStateOf(initialPrimaryAccent)
     var secondaryAccent by mutableStateOf(initialSecondaryAccent)

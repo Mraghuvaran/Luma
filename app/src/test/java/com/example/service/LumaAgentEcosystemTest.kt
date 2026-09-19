@@ -306,6 +306,7 @@ class FakeLumaDao : LumaDao {
 
     override fun getAllThoughts(): Flow<List<ThoughtEntity>> = flowOf(thoughtsList)
     override fun getRecentThoughts(limit: Int): Flow<List<ThoughtEntity>> = flowOf(thoughtsList.take(limit))
+    override fun getThoughtsSince(sinceTimestamp: Long): Flow<List<ThoughtEntity>> = flowOf(thoughtsList.filter { it.timestamp >= sinceTimestamp })
     override fun searchThoughts(query: String): Flow<List<ThoughtEntity>> = flowOf(thoughtsList.filter { it.content.contains(query, ignoreCase = true) })
     override fun getThoughtsByType(type: String): Flow<List<ThoughtEntity>> = flowOf(thoughtsList.filter { it.thoughtType.equals(type, ignoreCase = true) })
     override suspend fun insertThought(thought: ThoughtEntity): Long {
@@ -347,6 +348,7 @@ class FakeLumaDao : LumaDao {
     }
 
     override fun getAllDecisions(): Flow<List<DecisionEntity>> = flowOf(decisionsList)
+    override fun getDecisionsSince(sinceTimestamp: Long): Flow<List<DecisionEntity>> = flowOf(decisionsList.filter { it.timestamp >= sinceTimestamp })
     override suspend fun insertDecision(decision: DecisionEntity): Long {
         val id = if (decision.id == 0L) idCounter.incrementAndGet() else decision.id
         val entity = decision.copy(id = id)

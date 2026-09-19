@@ -50,6 +50,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,6 +60,8 @@ import com.example.data.model.DecisionEntity
 import com.example.data.model.ThoughtEntity
 import com.example.ui.components.DecisionCalibrationCanvas
 import com.example.ui.components.LumaButton
+import com.example.ui.theme.EditorialMonoFontFamily
+import com.example.ui.theme.EditorialSerifFontFamily
 import com.example.ui.theme.LocalLumaAdaptiveScale
 import com.example.ui.theme.LumaAmber
 import com.example.ui.theme.LumaBorderSubtle
@@ -122,67 +126,71 @@ fun MindScreen(
         ) {
         // 1. Header
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        text = "Introspection",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = LumaTextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        text = "INTROSPECTION",
+                        style = TextStyle(
+                            fontFamily = EditorialMonoFontFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 1.1.sp,
+                            color = LumaTextMuted
+                        )
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Mind & Decisions",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = LumaTextPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
 
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(LumaSurfaceElevated)
-                            .border(1.dp, LumaViolet.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
-                            .clickable(onClick = onOpenIntegrationsHub)
-                            .padding(horizontal = 10.dp, vertical = 8.dp)
-                            .testTag("mind_notes_conduit_button")
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Description,
-                                contentDescription = null,
-                                tint = LumaViolet,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = "Notes Ingest",
-                                color = LumaViolet,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(LumaSurfaceElevated)
+                                .border(1.dp, LumaViolet.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                                .clickable(onClick = onOpenIntegrationsHub)
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                                .testTag("mind_notes_conduit_button")
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Description,
+                                    contentDescription = null,
+                                    tint = LumaViolet,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = "Notes Ingest",
+                                    color = LumaViolet,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
-                    }
 
-                    LumaButton(
-                        text = if (selectedMindTab == 0) "+ Log" else "+ New",
-                        onClick = if (selectedMindTab == 0) onOpenAddThought else onOpenAddDecision,
-                        isPrimary = true,
-                        accentColor = if (selectedMindTab == 0) LumaViolet else LumaCoral,
-                        modifier = Modifier.testTag("mind_add_button")
-                    )
+                        LumaButton(
+                            text = if (selectedMindTab == 0) "+ Log" else "+ New",
+                            onClick = if (selectedMindTab == 0) onOpenAddThought else onOpenAddDecision,
+                            isPrimary = true,
+                            accentColor = if (selectedMindTab == 0) LumaViolet else LumaCoral,
+                            modifier = Modifier.testTag("mind_add_button")
+                        )
+                    }
                 }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Text(
+                    text = "Mind & Decisions",
+                    style = TextStyle(
+                        fontFamily = EditorialSerifFontFamily,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = LumaTextPrimary
+                    )
+                )
             }
         }
 
@@ -272,11 +280,31 @@ fun MindScreen(
                 )
             }
 
-            items(uiState.thoughts, key = { it.id }) { thought ->
-                ThoughtCard(
-                    thought = thought,
-                    onClick = { onInspectThought?.invoke(thought) }
-                )
+            if (uiState.thoughts.isEmpty()) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(LumaSurface)
+                            .border(1.dp, LumaBorderSubtle, RoundedCornerShape(14.dp))
+                            .padding(22.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "No thoughts captured in this garden yet. Tap + Log to record an observation.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LumaTextMuted
+                        )
+                    }
+                }
+            } else {
+                items(uiState.thoughts, key = { it.id }) { thought ->
+                    ThoughtCard(
+                        thought = thought,
+                        onClick = { onInspectThought?.invoke(thought) }
+                    )
+                }
             }
 
         } else {
@@ -294,12 +322,32 @@ fun MindScreen(
                 )
             }
 
-            items(uiState.decisions, key = { it.id }) { decision ->
-                DecisionCard(
-                    decision = decision,
-                    onResolveClick = { decisionToResolve = decision },
-                    onCardClick = { onInspectDecision?.invoke(decision) }
-                )
+            if (uiState.decisions.isEmpty()) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(LumaSurface)
+                            .border(1.dp, LumaBorderSubtle, RoundedCornerShape(14.dp))
+                            .padding(22.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "No calibration decisions logged yet. Tap + New to log a predictive fork.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LumaTextMuted
+                        )
+                    }
+                }
+            } else {
+                items(uiState.decisions, key = { it.id }) { decision ->
+                    DecisionCard(
+                        decision = decision,
+                        onResolveClick = { decisionToResolve = decision },
+                        onCardClick = { onInspectDecision?.invoke(decision) }
+                    )
+                }
             }
         }
     }
@@ -544,11 +592,14 @@ private fun DecisionCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(LumaSurfaceElevated)
-                            .border(1.dp, LumaBorderSubtle, RoundedCornerShape(10.dp))
-                            .clickable(onClick = onResolveClick)
-                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(LumaCoral.copy(alpha = 0.15f))
+                            .border(1.dp, LumaCoral.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                            .clickable(
+                                role = Role.Button,
+                                onClick = onResolveClick
+                            )
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
                     ) {
                         Text(
                             text = "Record Outcome & Learning →",

@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,6 +49,8 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.ConnectedSourceEntity
 import com.example.data.model.LifeChapterEntity
 import com.example.ui.components.DomainBadge
+import com.example.ui.theme.EditorialMonoFontFamily
+import com.example.ui.theme.EditorialSerifFontFamily
 import com.example.ui.theme.LocalLumaAdaptiveScale
 import com.example.ui.theme.LumaAmber
 import com.example.ui.theme.LumaBorderGlowing
@@ -110,58 +113,62 @@ fun MirrorScreen(
         ) {
         // 1. Header
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Synthesis & Governance",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = LumaTextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Life Mirror",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = LumaTextPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(LumaSurfaceElevated)
-                        .border(1.dp, LumaBorderSubtle, RoundedCornerShape(8.dp))
-                        .clickable(onClick = onOpenReflectionReport)
-                        .padding(horizontal = 12.dp, vertical = 7.dp)
-                        .testTag("open_reflection_report_button"),
-                    contentAlignment = Alignment.Center
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = null,
-                            tint = LumaCyan,
-                            modifier = Modifier.size(14.dp)
+                    Text(
+                        text = "SYNTHESIS & GOVERNANCE",
+                        style = TextStyle(
+                            fontFamily = EditorialMonoFontFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 1.1.sp,
+                            color = LumaTextMuted
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Life Report",
-                            color = LumaTextPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium
-                        )
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(LumaSurfaceElevated)
+                            .border(1.dp, LumaBorderSubtle, RoundedCornerShape(8.dp))
+                            .clickable(onClick = onOpenReflectionReport)
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                            .testTag("open_reflection_report_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = null,
+                                tint = LumaCyan,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Life Report",
+                                color = LumaTextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Text(
+                    text = "Life Mirror",
+                    style = TextStyle(
+                        fontFamily = EditorialSerifFontFamily,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = LumaTextPrimary
+                    )
+                )
             }
         }
 
@@ -282,11 +289,31 @@ fun MirrorScreen(
             }
         }
 
-        items(uiState.chapters, key = { it.id }) { chapter ->
-            ChapterCard(
-                chapter = chapter,
-                onClick = { onInspectChapter?.invoke(chapter) }
-            )
+        if (uiState.chapters.isEmpty()) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(LumaSurface)
+                        .border(1.dp, LumaBorderSubtle, RoundedCornerShape(14.dp))
+                        .padding(22.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "No life chapters recorded yet. Tap + New Chapter to mark key epochs.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LumaTextMuted
+                    )
+                }
+            }
+        } else {
+            items(uiState.chapters, key = { it.id }) { chapter ->
+                ChapterCard(
+                    chapter = chapter,
+                    onClick = { onInspectChapter?.invoke(chapter) }
+                )
+            }
         }
 
         // 4. Connected Sources & Sovereign Data Governance

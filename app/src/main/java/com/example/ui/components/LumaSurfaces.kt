@@ -218,7 +218,10 @@ fun LumaButton(
         else -> risoTheme.inkColor
     }
 
-    Box(modifier = modifier) {
+    Box(
+        modifier = modifier.padding(end = shadowOffset, bottom = shadowOffset),
+        propagateMinConstraints = true
+    ) {
         if (shadowOffset > 0.dp && isEnabled) {
             Box(
                 modifier = Modifier

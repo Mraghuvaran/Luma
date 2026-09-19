@@ -46,6 +46,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,6 +55,8 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.ExpenseEntity
 import com.example.data.model.GoalEntity
 import com.example.ui.components.LumaButton
+import com.example.ui.theme.EditorialMonoFontFamily
+import com.example.ui.theme.EditorialSerifFontFamily
 import com.example.ui.theme.LocalLumaAdaptiveScale
 import com.example.ui.theme.LumaAmber
 import com.example.ui.theme.LumaBorderGlowing
@@ -130,67 +134,71 @@ fun MoneyScreen(
         ) {
         // 1. Header & Title
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        text = "Financial Overview",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = LumaTextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        text = "FINANCIAL OVERVIEW",
+                        style = TextStyle(
+                            fontFamily = EditorialMonoFontFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 1.1.sp,
+                            color = LumaTextMuted
+                        )
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Cash & Expenses",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = LumaTextPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
 
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(LumaSurfaceElevated)
-                            .border(1.dp, LumaMint.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
-                            .clickable(onClick = onOpenIntegrationsHub)
-                            .padding(horizontal = 10.dp, vertical = 8.dp)
-                            .testTag("money_sms_conduit_button")
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Sms,
-                                contentDescription = null,
-                                tint = LumaMint,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = "SMS Ingest",
-                                color = LumaMint,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(LumaSurfaceElevated)
+                                .border(1.dp, LumaMint.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                                .clickable(onClick = onOpenIntegrationsHub)
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                                .testTag("money_sms_conduit_button")
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Sms,
+                                    contentDescription = null,
+                                    tint = LumaMint,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = "SMS Ingest",
+                                    color = LumaMint,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
-                    }
 
-                    LumaButton(
-                        text = "+ Log",
-                        onClick = onOpenAddExpense,
-                        isPrimary = true,
-                        accentColor = LumaCyan,
-                        modifier = Modifier.testTag("money_add_button")
-                    )
+                        LumaButton(
+                            text = "+ Log",
+                            onClick = onOpenAddExpense,
+                            isPrimary = true,
+                            accentColor = LumaCyan,
+                            modifier = Modifier.testTag("money_add_button")
+                        )
+                    }
                 }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Text(
+                    text = "Cash & Expenses",
+                    style = TextStyle(
+                        fontFamily = EditorialSerifFontFamily,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = LumaTextPrimary
+                    )
+                )
             }
         }
 
@@ -278,12 +286,32 @@ fun MoneyScreen(
             }
         }
 
-        items(uiState.goals, key = { it.id }) { goal ->
-            GoalMilestoneCard(
-                goal = goal,
-                onContribute = { onContributeGoal(goal.id, 1000.0) },
-                onCardClick = { onInspectGoal?.invoke(goal) }
-            )
+        if (uiState.goals.isEmpty()) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(LumaSurface)
+                        .border(1.dp, LumaBorderSubtle, RoundedCornerShape(14.dp))
+                        .padding(18.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "No active savings milestones yet. Set financial targets in your mirror or agent.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LumaTextMuted
+                    )
+                }
+            }
+        } else {
+            items(uiState.goals, key = { it.id }) { goal ->
+                GoalMilestoneCard(
+                    goal = goal,
+                    onContribute = { onContributeGoal(goal.id, 1000.0) },
+                    onCardClick = { onInspectGoal?.invoke(goal) }
+                )
+            }
         }
 
         // 5. Filter Chips & Ledger Stream
@@ -332,11 +360,31 @@ fun MoneyScreen(
         }
 
         // Transactions list
-        items(filteredExpenses, key = { it.id }) { expense ->
-            TransactionRow(
-                expense = expense,
-                onClick = { onInspectExpense?.invoke(expense) }
-            )
+        if (filteredExpenses.isEmpty()) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(LumaSurface)
+                        .border(1.dp, LumaBorderSubtle, RoundedCornerShape(14.dp))
+                        .padding(22.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (selectedCategoryFilter == "All") "No transactions recorded yet." else "No transactions in category \"$selectedCategoryFilter\".",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LumaTextMuted
+                    )
+                }
+            }
+        } else {
+            items(filteredExpenses, key = { it.id }) { expense ->
+                TransactionRow(
+                    expense = expense,
+                    onClick = { onInspectExpense?.invoke(expense) }
+                )
+            }
         }
     }
     }
@@ -465,7 +513,6 @@ private fun GoalMilestoneCard(
             .clip(RoundedCornerShape(18.dp))
             .background(LumaSurface)
             .border(1.dp, LumaBorderSubtle, RoundedCornerShape(18.dp))
-            .then(clickMod)
             .padding(16.dp)
             .testTag("goal_card_${goal.id}")
     ) {
@@ -475,7 +522,11 @@ private fun GoalMilestoneCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .then(clickMod)
+                ) {
                     Text(
                         text = goal.title,
                         style = MaterialTheme.typography.titleMedium,
@@ -489,11 +540,17 @@ private fun GoalMilestoneCard(
                     )
                 }
 
+                Spacer(modifier = Modifier.width(8.dp))
+
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(LumaMint.copy(alpha = 0.15f))
-                        .clickable(onClick = onContribute)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(LumaMint.copy(alpha = 0.2f))
+                        .border(1.dp, LumaMint.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+                        .clickable(
+                            role = Role.Button,
+                            onClick = onContribute
+                        )
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Text(
@@ -505,14 +562,19 @@ private fun GoalMilestoneCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(
+                modifier = Modifier
+                    .height(12.dp)
+                    .then(clickMod)
+            )
 
             LinearProgressIndicator(
                 progress = { progressRatio },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(6.dp)
-                    .clip(CircleShape),
+                    .clip(CircleShape)
+                    .then(clickMod),
                 color = LumaMint,
                 trackColor = LumaSurfaceElevated
             )

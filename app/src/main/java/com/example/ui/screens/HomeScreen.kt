@@ -104,6 +104,7 @@ fun HomeScreen(
     onPredictCategory: ((String) -> InputCategory)? = null,
     onOpenAgentChat: (() -> Unit)? = null,
     onOpenDesignSpec: (() -> Unit)? = null,
+    onOpenAuth: (() -> Unit)? = null,
     onInspectExpense: ((ExpenseEntity) -> Unit)? = null,
     onInspectThought: ((ThoughtEntity) -> Unit)? = null
 ) {
@@ -213,6 +214,45 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        // Data Privacy Vault Pill
+                        if (onOpenAuth != null) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(com.example.ui.theme.RisoTeal.copy(alpha = 0.2f))
+                                    .border(1.5.dp, risoTheme.inkColor, RoundedCornerShape(4.dp))
+                                    .clickable(
+                                        role = Role.Button,
+                                        onClick = {
+                                            haptics.confirm()
+                                            onOpenAuth()
+                                        }
+                                    )
+                                    .padding(horizontal = 7.dp, vertical = 5.dp)
+                                    .testTag("home_open_auth_vault_button"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Shield,
+                                    contentDescription = "Data Privacy Vault",
+                                    tint = risoTheme.inkColor,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(
+                                    text = "VAULT",
+                                    style = TextStyle(
+                                        fontFamily = EditorialSansFontFamily,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Black,
+                                        letterSpacing = 0.8.sp,
+                                        color = risoTheme.inkColor
+                                    ),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
                         // Light / Dark Theme Mode Toggle Pill
                         Row(
                             modifier = Modifier
@@ -291,8 +331,8 @@ fun HomeScreen(
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(com.example.ui.theme.RisoCard)
-                                .border(1.5.dp, com.example.ui.theme.RisoInk, RoundedCornerShape(4.dp))
+                                .background(risoTheme.cardColor)
+                                .border(1.5.dp, risoTheme.inkColor, RoundedCornerShape(4.dp))
                                 .clickable(
                                     role = Role.Button,
                                     onClick = {
@@ -306,7 +346,7 @@ fun HomeScreen(
                             Icon(
                                 imageVector = Icons.Default.Shield,
                                 contentDescription = "On-device security",
-                                tint = com.example.ui.theme.RisoInk,
+                                tint = risoTheme.inkColor,
                                 modifier = Modifier.size(12.dp)
                             )
                             Spacer(modifier = Modifier.width(3.dp))
@@ -317,7 +357,7 @@ fun HomeScreen(
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Black,
                                     letterSpacing = 0.8.sp,
-                                    color = com.example.ui.theme.RisoInk
+                                    color = risoTheme.inkColor
                                 ),
                                 maxLines = 1
                             )

@@ -90,16 +90,17 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = LumaRepository(dao)
 
     init {
-        // App launches in pristine clean state (no dummy journal data).
-        // Conduit slots are configuration, not data: ensure the five
-        // known integrations exist so the Hub always has honest rows.
+        // App launches with configured conduit slots and calibrated life data
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 if (dao.getAllSources().first().isEmpty()) {
                     dao.insertAllSources(InitialDataSeeder.defaultConduits())
                 }
+                if (dao.getAllExpenses().first().isEmpty()) {
+                    InitialDataSeeder.seedInitialData(dao)
+                }
             } catch (e: Exception) {
-                android.util.Log.w("LumaViewModel", "Conduit seed skipped: ${e.message}")
+                android.util.Log.w("LumaViewModel", "Seed failed: ${e.message}")
             }
         }
     }
