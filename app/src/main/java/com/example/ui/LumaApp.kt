@@ -97,7 +97,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.service.AuthManager
+import com.example.service.PinSecurityManager
 import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.PinLockScreen
 import com.example.ui.viewmodel.LumaViewModel
 
 import com.example.ui.screens.dialogs.InspectableItem
@@ -114,6 +116,9 @@ fun LumaApp(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    val pinSecurityManager = remember { PinSecurityManager(context) }
+    var isAppUnlocked by remember { mutableStateOf(!pinSecurityManager.isPinSet()) }
+
     val authManager = remember { AuthManager(context) }
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -137,6 +142,15 @@ fun LumaApp(
     var selectedInsightForDetail by remember { mutableStateOf<PatternInsightEntity?>(null) }
     var selectedSourceForConsent by remember { mutableStateOf<ConnectedSourceEntity?>(null) }
     var inspectedItem by remember { mutableStateOf<InspectableItem?>(null) }
+
+    // Sovereign 4-Digit PIN Lock Screen Check
+    if (!isAppUnlocked) {
+        PinLockScreen(
+            pinManager = pinSecurityManager,
+            onUnlocked = { isAppUnlocked = true }
+        )
+        return
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,

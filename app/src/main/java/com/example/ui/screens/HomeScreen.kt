@@ -214,51 +214,12 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        // Data Privacy Vault Pill
-                        if (onOpenAuth != null) {
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(com.example.ui.theme.RisoTeal.copy(alpha = 0.2f))
-                                    .border(1.5.dp, risoTheme.inkColor, RoundedCornerShape(4.dp))
-                                    .clickable(
-                                        role = Role.Button,
-                                        onClick = {
-                                            haptics.confirm()
-                                            onOpenAuth()
-                                        }
-                                    )
-                                    .padding(horizontal = 7.dp, vertical = 5.dp)
-                                    .testTag("home_open_auth_vault_button"),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Shield,
-                                    contentDescription = "Data Privacy Vault",
-                                    tint = risoTheme.inkColor,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Text(
-                                    text = "VAULT",
-                                    style = TextStyle(
-                                        fontFamily = EditorialSansFontFamily,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Black,
-                                        letterSpacing = 0.8.sp,
-                                        color = risoTheme.inkColor
-                                    ),
-                                    maxLines = 1
-                                )
-                            }
-                        }
-
-                        // Light / Dark Theme Mode Toggle Pill
+                        // Light / Dark Theme Mode Toggle
                         Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(RoundedCornerShape(6.dp))
                                 .background(risoTheme.cardColor)
-                                .border(1.5.dp, risoTheme.inkColor, RoundedCornerShape(4.dp))
+                                .border(1.2.dp, risoTheme.inkColor.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
                                 .clickable(
                                     role = Role.Button,
                                     onClick = {
@@ -266,7 +227,7 @@ fun HomeScreen(
                                         risoTheme.toggleTheme()
                                     }
                                 )
-                                .padding(horizontal = 7.dp, vertical = 5.dp)
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
                                 .testTag("home_toggle_theme_button"),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -276,91 +237,72 @@ fun HomeScreen(
                                 tint = risoTheme.inkColor,
                                 modifier = Modifier.size(13.dp)
                             )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = if (risoTheme.isDark) "LIGHT" else "DARK",
-                                style = TextStyle(
-                                    fontFamily = EditorialSansFontFamily,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Black,
-                                    letterSpacing = 0.8.sp,
-                                    color = risoTheme.inkColor
-                                ),
-                                maxLines = 1
-                            )
                         }
 
-                        // Autonomous Agent Pop-up Pill
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(com.example.ui.theme.RisoBlue)
-                                .border(1.5.dp, risoTheme.inkColor, RoundedCornerShape(4.dp))
-                                .clickable(
-                                    role = Role.Button,
-                                    onClick = {
-                                        haptics.confirm()
-                                        onOpenAgentChat?.invoke()
-                                    }
+                        // Autonomous Agent Assistant
+                        if (onOpenAgentChat != null) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(com.example.ui.theme.RisoBlue)
+                                    .border(1.2.dp, risoTheme.inkColor.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                                    .clickable(
+                                        role = Role.Button,
+                                        onClick = {
+                                            haptics.confirm()
+                                            onOpenAgentChat()
+                                        }
+                                    )
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                                    .testTag("home_open_agent_button"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SmartToy,
+                                    contentDescription = "AI Agent",
+                                    tint = Color(0xFFFDFBF6),
+                                    modifier = Modifier.size(13.dp)
                                 )
-                                .padding(horizontal = 7.dp, vertical = 5.dp)
-                                .testTag("home_open_agent_button"),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.SmartToy,
-                                contentDescription = "AI Agent",
-                                tint = Color(0xFFFDFBF6),
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = "AGENT",
-                                style = TextStyle(
-                                    fontFamily = EditorialSansFontFamily,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Black,
-                                    letterSpacing = 0.8.sp,
-                                    color = Color(0xFFFDFBF6)
-                                ),
-                                maxLines = 1
-                            )
+                            }
                         }
 
-                        // Private On-device Pill
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(risoTheme.cardColor)
-                                .border(1.5.dp, risoTheme.inkColor, RoundedCornerShape(4.dp))
-                                .clickable(
-                                    role = Role.Button,
-                                    onClick = {
-                                        haptics.tick()
-                                        onNavigateToMirror()
-                                    }
+                        // Single Unified Sovereign Vault Button
+                        if (onOpenAuth != null) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(com.example.ui.theme.RisoTeal.copy(alpha = 0.15f))
+                                    .border(1.2.dp, risoTheme.inkColor, RoundedCornerShape(6.dp))
+                                    .clickable(
+                                        role = Role.Button,
+                                        onClick = {
+                                            haptics.confirm()
+                                            onOpenAuth()
+                                        }
+                                    )
+                                    .padding(horizontal = 9.dp, vertical = 6.dp)
+                                    .testTag("home_open_auth_vault_button"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Shield,
+                                    contentDescription = "Sovereign Vault & Auth",
+                                    tint = risoTheme.inkColor,
+                                    modifier = Modifier.size(13.dp)
                                 )
-                                .padding(horizontal = 7.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Shield,
-                                contentDescription = "On-device security",
-                                tint = risoTheme.inkColor,
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = "VAULT",
-                                style = TextStyle(
-                                    fontFamily = EditorialSansFontFamily,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Black,
-                                    letterSpacing = 0.8.sp,
-                                    color = risoTheme.inkColor
-                                ),
-                                maxLines = 1
-                            )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "VAULT",
+                                    style = TextStyle(
+                                        fontFamily = EditorialSansFontFamily,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.8.sp,
+                                        color = risoTheme.inkColor
+                                    ),
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }

@@ -23,7 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import com.example.service.PinSecurityManager
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
@@ -130,7 +131,7 @@ fun AuthScreen(
                     modifier = Modifier.testTag("auth_back_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Default.ArrowBack,
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
                         tint = LumaTextPrimary
                     )
@@ -186,7 +187,10 @@ fun AuthScreen(
 
         Spacer(modifier = Modifier.height(20.dp))
 
-        // Privacy Mission Statement Card
+        // Sovereign PIN & Hardware Keypad Status Card
+        val pinManager = remember { PinSecurityManager(context) }
+        var isPinConfigured by remember { mutableStateOf(pinManager.isPinSet()) }
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -194,30 +198,75 @@ fun AuthScreen(
                 .background(LumaSurfaceElevated)
                 .border(1.dp, LumaBorderSubtle, RoundedCornerShape(14.dp))
                 .padding(18.dp)
+                .testTag("auth_pin_status_card")
         ) {
             Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Lock,
-                        contentDescription = null,
-                        tint = LumaCyan,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Luma Personal OS Privacy Guarantee",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = LumaTextPrimary
-                    )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Shield,
+                            contentDescription = null,
+                            tint = if (isPinConfigured) LumaMint else LumaTextMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Sovereign 4-Digit PIN Protection",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = LumaTextPrimary
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (isPinConfigured) LumaMint.copy(alpha = 0.15f) else LumaTextMuted.copy(alpha = 0.15f))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = if (isPinConfigured) "ACTIVE" else "NOT SET",
+                            fontSize = 10.sp,
+                            fontFamily = EditorialMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isPinConfigured) LumaMint else LumaTextMuted
+                        )
+                    }
                 }
+
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Your money records, scheduled time streams, and intimate thoughts are committed directly to your device's local Room SQLite database. Authenticating allows sovereign backup and private cloud sync across personal devices with end-to-end security.",
+                    text = "Protects your entire Personal OS with PBKDF2 with HMAC-SHA256 (10,000 iterations and random salt). Required whenever opening the application.",
                     style = MaterialTheme.typography.bodySmall,
                     color = LumaTextSecondary,
-                    lineHeight = 19.sp
+                    lineHeight = 18.sp
                 )
+
+                if (isPinConfigured) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(LumaCoral.copy(alpha = 0.1f))
+                            .clickable {
+                                pinManager.clearPin()
+                                isPinConfigured = false
+                                actionMessage = "Sovereign PIN lock removed. App will prompt to set a new PIN upon next launch."
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "Reset / Remove PIN",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = LumaCoral
+                        )
+                    }
+                }
             }
         }
 
