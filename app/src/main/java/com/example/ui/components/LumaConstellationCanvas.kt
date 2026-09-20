@@ -110,7 +110,8 @@ fun LumaConstellationCanvas(
         )
     }
 
-    var selectedEdge by remember { mutableStateOf(edges[0]) }
+    var selectedEdge by remember { mutableStateOf(edges.firstOrNull()) }
+    val haptics = rememberLumaHaptics()
 
     Box(
         modifier = modifier
@@ -231,8 +232,9 @@ fun LumaConstellationCanvas(
                                 }
 
                                 if (minDist < 120f) {
+                                    haptics.resonancePulse()
                                     selectedEdge = closestEdge
-                                    onSelectRelationship(closestEdge)
+                                    closestEdge?.let { onSelectRelationship(it) }
                                 }
                             }
                         }
@@ -284,7 +286,9 @@ fun LumaConstellationCanvas(
                     // Draw domain nodes
                     nodes.forEach { node ->
                         val pos = nodePositions[node.id] ?: center
-                        val isConnectedToSelected = selectedEdge.fromId == node.id || selectedEdge.toId == node.id
+                        val isConnectedToSelected = selectedEdge?.let { edge ->
+                            edge.fromId == node.id || edge.toId == node.id
+                        } ?: false
 
                         // Outer ring if selected
                         if (isConnectedToSelected) {
@@ -319,53 +323,56 @@ fun LumaConstellationCanvas(
             Spacer(modifier = Modifier.height(14.dp))
 
             // Active Relationship Detail Card
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(LumaSurfaceElevated)
-                    .border(1.dp, LumaCyan.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
-                    .padding(14.dp)
-            ) {
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "ACTIVE RESONANCE",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = LumaCyan,
-                            letterSpacing = 1.sp
-                        )
+            val currentEdge = selectedEdge
+            if (currentEdge != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(LumaSurfaceElevated)
+                        .border(1.dp, LumaCyan.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
+                        .padding(14.dp)
+                ) {
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "ACTIVE RESONANCE",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = LumaCyan,
+                                letterSpacing = 1.sp
+                            )
+
+                            Text(
+                                text = "Correlation: ${(currentEdge.correlation * 100).toInt()}%",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (currentEdge.correlation > 0.7f) LumaMint else LumaAmber
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(4.dp))
 
                         Text(
-                            text = "Correlation: ${(selectedEdge.correlation * 100).toInt()}%",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (selectedEdge.correlation > 0.7f) LumaMint else LumaAmber
+                            text = currentEdge.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = LumaTextPrimary
+                        )
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        Text(
+                            text = "Tap nodes to inspect different life domain correlations calculated strictly on-device.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LumaTextSecondary,
+                            fontSize = 11.sp
                         )
                     }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Text(
-                        text = selectedEdge.label,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = LumaTextPrimary
-                    )
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Text(
-                        text = "Tap nodes to inspect different life domain correlations calculated strictly on-device.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = LumaTextSecondary,
-                        fontSize = 11.sp
-                    )
                 }
             }
         }

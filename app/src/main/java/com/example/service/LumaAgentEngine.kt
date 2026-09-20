@@ -9,6 +9,7 @@ import com.example.data.model.ThoughtEntity
 import com.example.data.model.TimeActivityEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -308,7 +309,7 @@ class LumaAgentEngine(
                     val maxAmount = args.optDouble("maxAmount", Double.MAX_VALUE)
                     val limit = args.optInt("limit", 15)
 
-                    val all = dao.getAllExpenses().first()
+                    val all = dao.getAllExpenses().firstOrNull() ?: emptyList()
                     var filtered = all.filter { !it.isIncome }
                     if (category != null) {
                         filtered = filtered.filter { it.category.contains(category, ignoreCase = true) }
@@ -406,7 +407,7 @@ class LumaAgentEngine(
                     val tag = args.optString("tag").takeIf { it.isNotBlank() }
                     val limit = args.optInt("limit", 10)
 
-                    val all = dao.getAllThoughts().first()
+                    val all = dao.getAllThoughts().firstOrNull() ?: emptyList()
                     var filtered = all
                     if (query != null) {
                         filtered = filtered.filter { it.content.contains(query, ignoreCase = true) }
@@ -495,7 +496,7 @@ class LumaAgentEngine(
 
                 "query_decisions" -> {
                     val status = args.optString("status", "ALL")
-                    val all = dao.getAllDecisions().first()
+                    val all = dao.getAllDecisions().firstOrNull() ?: emptyList()
                     val filtered = when (status.uppercase(Locale.US)) {
                         "PENDING" -> all.filter { !it.isResolved }
                         "RESOLVED" -> all.filter { it.isResolved }
@@ -596,7 +597,7 @@ class LumaAgentEngine(
 
                 "query_activities" -> {
                     val type = args.optString("activityType").takeIf { it.isNotBlank() }
-                    val all = dao.getAllActivities().first()
+                    val all = dao.getAllActivities().firstOrNull() ?: emptyList()
                     val filtered = if (type != null) all.filter { it.activityType.contains(type, ignoreCase = true) } else all
                     val totalMinutes = filtered.sumOf { it.durationMinutes }
 
@@ -678,7 +679,7 @@ class LumaAgentEngine(
                 }
 
                 "query_goals" -> {
-                    val all = dao.getAllGoals().first()
+                    val all = dao.getAllGoals().firstOrNull() ?: emptyList()
                     val preview = all.joinToString("\n") {
                         "• Goal #${it.id}: ${it.title} - ₹${it.currentAmount}/₹${it.targetAmount} (${if (it.isCompleted) "Completed" else "In Progress"})"
                     }
@@ -760,7 +761,7 @@ class LumaAgentEngine(
                 }
 
                 "query_chapters" -> {
-                    val chapters = dao.getAllChapters().first()
+                    val chapters = dao.getAllChapters().firstOrNull() ?: emptyList()
                     val preview = chapters.joinToString("\n") { "• Chapter #${it.id}: \"${it.title}\" | Started: ${formatDate(it.startDate)}" }
                     AgentActionResult(
                         toolName = "query_chapters",
@@ -838,12 +839,12 @@ class LumaAgentEngine(
                 }
 
                 "get_personal_os_overview" -> {
-                    val expenses = dao.getAllExpenses().first()
-                    val thoughts = dao.getAllThoughts().first()
-                    val decisions = dao.getAllDecisions().first()
-                    val activities = dao.getAllActivities().first()
-                    val chapters = dao.getAllChapters().first()
-                    val insights = dao.getVisibleInsights().first()
+                    val expenses = dao.getAllExpenses().firstOrNull() ?: emptyList()
+                    val thoughts = dao.getAllThoughts().firstOrNull() ?: emptyList()
+                    val decisions = dao.getAllDecisions().firstOrNull() ?: emptyList()
+                    val activities = dao.getAllActivities().firstOrNull() ?: emptyList()
+                    val chapters = dao.getAllChapters().firstOrNull() ?: emptyList()
+                    val insights = dao.getVisibleInsights().firstOrNull() ?: emptyList()
 
                     val totalSpent = expenses.filter { !it.isIncome }.sumOf { it.amount }
                     val focusMins = activities.filter { it.activityType == "Deep Work" }.sumOf { it.durationMinutes }

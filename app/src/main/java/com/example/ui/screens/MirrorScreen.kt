@@ -65,8 +65,7 @@ import com.example.ui.theme.LumaTextPrimary
 import com.example.ui.theme.LumaTextSecondary
 import com.example.ui.theme.LumaViolet
 import com.example.ui.viewmodel.LumaUiState
-import java.text.NumberFormat
-import java.util.Locale
+import com.example.ui.util.LumaFormatUtils
 
 /**
  * Luma Mirror & Personal OS Experience (§7 Stage 4, 7, 8 & §13, §35)
@@ -209,7 +208,7 @@ fun MirrorScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        DomainTile("Money", "₹${NumberFormat.getNumberInstance(Locale("en", "IN")).format(mirror.moneySpent.toInt())}", LumaCyan, modifier = Modifier.weight(1f))
+                        DomainTile("Money", LumaFormatUtils.formatRupees(mirror.moneySpent.toInt()), LumaCyan, modifier = Modifier.weight(1f))
                         DomainTile("Work", "${mirror.timeWorkHours.toInt()}h", LumaAmber, modifier = Modifier.weight(1f))
                         DomainTile("Workout", "${mirror.workoutsCount}", LumaMint, modifier = Modifier.weight(1f))
                     }

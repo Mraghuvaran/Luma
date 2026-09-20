@@ -71,7 +71,7 @@ import com.example.ui.theme.LumaTextPrimary
 import com.example.ui.theme.LumaTextSecondary
 import com.example.ui.theme.LumaViolet
 import com.example.ui.viewmodel.LumaUiState
-import java.text.NumberFormat
+import com.example.ui.util.LumaFormatUtils
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -211,7 +211,7 @@ fun MoneyScreen(
                 // Inflow
                 FlowStatCard(
                     title = "Total Inflow",
-                    amount = "₹${NumberFormat.getNumberInstance(Locale("en", "IN")).format(totalIncome.toInt())}",
+                    amount = LumaFormatUtils.formatRupees(totalIncome.toInt()),
                     icon = Icons.Default.ArrowDownward,
                     color = LumaMint,
                     modifier = Modifier.weight(1f)
@@ -220,7 +220,7 @@ fun MoneyScreen(
                 // Outflow
                 FlowStatCard(
                     title = "Total Outflow",
-                    amount = "₹${NumberFormat.getNumberInstance(Locale("en", "IN")).format(totalSpent.toInt())}",
+                    amount = LumaFormatUtils.formatRupees(totalSpent.toInt()),
                     icon = Icons.Default.ArrowUpward,
                     color = LumaCoral,
                     modifier = Modifier.weight(1f)
@@ -481,8 +481,9 @@ private fun CategoryProgressRow(
             )
         }
         Spacer(modifier = Modifier.height(6.dp))
+        val safeRatio = if (ratio.isNaN()) 0f else ratio.coerceIn(0.05f, 1f)
         LinearProgressIndicator(
-            progress = { ratio.coerceIn(0.05f, 1f) },
+            progress = { safeRatio },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(6.dp)
@@ -499,7 +500,10 @@ private fun GoalMilestoneCard(
     onContribute: () -> Unit,
     onCardClick: (() -> Unit)? = null
 ) {
-    val progressRatio = (goal.currentAmount / goal.targetAmount).toFloat().coerceIn(0f, 1f)
+    val progressRatio = if (goal.targetAmount > 0.0) {
+        val calc = (goal.currentAmount / goal.targetAmount).toFloat()
+        if (calc.isNaN()) 0f else calc.coerceIn(0f, 1f)
+    } else 0f
 
     val clickMod = if (onCardClick != null) {
         Modifier.clickable(onClick = onCardClick)
@@ -569,7 +573,7 @@ private fun GoalMilestoneCard(
             )
 
             LinearProgressIndicator(
-                progress = { progressRatio },
+                progress = { if (progressRatio.isNaN()) 0f else progressRatio.coerceIn(0f, 1f) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(6.dp)
@@ -659,7 +663,7 @@ private fun TransactionRow(
 
         Column(horizontalAlignment = Alignment.End) {
             Text(
-                text = if (expense.isIncome) "+₹${expense.amount.toInt()}" else "₹${expense.amount.toInt()}",
+                text = "${if (expense.isIncome) "+" else ""}${LumaFormatUtils.formatRupees(expense.amount.toInt())}",
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Bold,
                 color = if (expense.isIncome) LumaMint else LumaTextPrimary

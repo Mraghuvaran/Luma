@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -93,10 +94,10 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
         // App launches with configured conduit slots and calibrated life data
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                if (dao.getAllSources().first().isEmpty()) {
+                if (dao.getAllSources().firstOrNull()?.isEmpty() != false) {
                     dao.insertAllSources(InitialDataSeeder.defaultConduits())
                 }
-                if (dao.getAllExpenses().first().isEmpty()) {
+                if (dao.getAllExpenses().firstOrNull()?.isEmpty() != false) {
                     InitialDataSeeder.seedInitialData(dao)
                 }
             } catch (e: Exception) {
@@ -587,7 +588,7 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun syncDeviceCalendar(): Int {
         if (!hasRuntimePermission(Manifest.permission.READ_CALENDAR)) return 0
 
-        val existingMarkers = dao.getAllActivities().first().map { it.connectedSource }.toSet()
+        val existingMarkers = (dao.getAllActivities().firstOrNull() ?: emptyList()).map { it.connectedSource }.toSet()
         val imported = DeviceCalendarReader.read(getApplication<Application>().contentResolver, existingMarkers)
         if (imported.isNotEmpty()) dao.insertAllActivities(imported)
 
@@ -610,7 +611,7 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun scanDeviceSms(): Pair<Int, Int> {
         if (!hasRuntimePermission(Manifest.permission.READ_SMS)) return 0 to 0
 
-        val existingMarkers = dao.getAllExpenses().first().map { it.connectedSource }.toSet()
+        val existingMarkers = (dao.getAllExpenses().firstOrNull() ?: emptyList()).map { it.connectedSource }.toSet()
         val scan = DeviceSmsReader.read(getApplication<Application>().contentResolver, existingMarkers)
         if (scan.imported.isNotEmpty()) dao.insertAllExpenses(scan.imported)
 
@@ -771,8 +772,8 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
 
             // 2. Proactive Decision Calibration Reminder
             val uncalibratedDecisions = decs.filter { !it.isResolved }
-            if (uncalibratedDecisions.isNotEmpty()) {
-                val candidate = uncalibratedDecisions.first()
+            val candidate = uncalibratedDecisions.firstOrNull()
+            if (candidate != null) {
                 val existing = insights.value.find { it.title.contains("Ready for Calibration", ignoreCase = true) }
                 if (existing == null) {
                     repository.addInsight(
@@ -791,8 +792,8 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
 
             // 3. Milestone Goal Pacing
             val activeGoals = gls.filter { !it.isCompleted }
-            if (activeGoals.isNotEmpty()) {
-                val goal = activeGoals.first()
+            val goal = activeGoals.firstOrNull()
+            if (goal != null) {
                 val existing = insights.value.find { it.title.contains("Milestone Pacing", ignoreCase = true) }
                 if (existing == null && goal.targetAmount > 0) {
                     val progressPct = ((goal.currentAmount / goal.targetAmount) * 100).toInt()

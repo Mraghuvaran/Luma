@@ -29,8 +29,8 @@ import com.example.data.local.LumaDao
 import com.example.data.model.*
 import com.example.service.AgentUndoRegistry
 import com.example.ui.theme.*
+import com.example.ui.util.LumaFormatUtils
 import kotlinx.coroutines.launch
-import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -377,7 +377,7 @@ private fun ExpenseInspectorView(
                         fontSize = 13.sp
                     )
                     Text(
-                        text = "${if (expense.isIncome) "+" else ""}₹${NumberFormat.getNumberInstance(Locale("en", "IN")).format(expense.amount)}",
+                        text = "${if (expense.isIncome) "+" else ""}${LumaFormatUtils.formatRupees(expense.amount)}",
                         color = if (expense.isIncome) LumaMint else LumaCyan,
                         fontSize = 32.sp,
                         fontWeight = FontWeight.Bold,
@@ -639,7 +639,10 @@ private fun DecisionInspectorView(
                     }
 
                     LinearProgressIndicator(
-                        progress = { decision.confidencePercent / 100f },
+                        progress = {
+                            val ratio = decision.confidencePercent / 100f
+                            if (ratio.isNaN()) 0f else ratio.coerceIn(0f, 1f)
+                        },
                         modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
                         color = LumaMint,
                         trackColor = LumaBorderSubtle
@@ -768,7 +771,10 @@ private fun GoalInspectorView(
     var currentText by remember { mutableStateOf(goal.currentAmount.toInt().toString()) }
     var category by remember { mutableStateOf(goal.category) }
 
-    val progress = (goal.currentAmount / goal.targetAmount.coerceAtLeast(1.0)).coerceIn(0.0, 1.0).toFloat()
+    val progress = if (goal.targetAmount > 0.0) {
+        val calc = (goal.currentAmount / goal.targetAmount).toFloat()
+        if (calc.isNaN()) 0f else calc.coerceIn(0f, 1f)
+    } else 0f
 
     if (!isEditing) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -782,7 +788,7 @@ private fun GoalInspectorView(
                     Text(text = goal.title, color = LumaTextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "₹${NumberFormat.getNumberInstance(Locale("en", "IN")).format(goal.currentAmount.toInt())} of ₹${NumberFormat.getNumberInstance(Locale("en", "IN")).format(goal.targetAmount.toInt())}",
+                        text = "${LumaFormatUtils.formatRupees(goal.currentAmount.toInt())} of ${LumaFormatUtils.formatRupees(goal.targetAmount.toInt())}",
                         color = LumaCoral,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -790,7 +796,7 @@ private fun GoalInspectorView(
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     LinearProgressIndicator(
-                        progress = { progress },
+                        progress = { if (progress.isNaN()) 0f else progress.coerceIn(0f, 1f) },
                         modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
                         color = LumaCoral,
                         trackColor = LumaBorderSubtle

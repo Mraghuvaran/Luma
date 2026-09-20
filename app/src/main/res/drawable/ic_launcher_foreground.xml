@@ -5,36 +5,42 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Solid Offset Ink Shadow Plate -->
+    <!-- Solid Offset Ink Shadow Plate (Centered with 3dp drop-shadow) -->
     <path
         android:fillColor="#FF1C1A17"
-        android:pathData="M37,31 h38 v38 h-38 z" />
+        android:pathData="M31,31 h52 v52 h-52 z" />
 
-    <!-- Pass 1: Fluorescent Pink Misregister Plate -->
+    <!-- Pass 1: Fluorescent Pink Misregister Plate (Offset for authentic Riso screen print) -->
     <path
         android:fillColor="#FFFF48B0"
         android:strokeColor="#FF1C1A17"
-        android:strokeWidth="2"
-        android:pathData="M35,29 h38 v38 h-38 z" />
+        android:strokeWidth="1.5"
+        android:pathData="M29,27 h52 v52 h-52 z" />
 
-    <!-- Pass 2: Process Blue Overprint Foreground Plate -->
+    <!-- Pass 2: Process Blue Overprint Foreground Plate (Strictly Centered at 54, 54) -->
     <path
         android:fillColor="#FF2E5BFF"
         android:strokeColor="#FF1C1A17"
         android:strokeWidth="2"
-        android:pathData="M32,26 h38 v38 h-38 z" />
+        android:pathData="M28,28 h52 v52 h-52 z" />
 
-    <!-- Sharp Monograph 'L' in Pure Cream Card -->
+    <!-- Sharp Monograph 'L' in Pure Cream Card (Strictly Centered Bounding Box: X 42..66, Y 38..70) -->
     <path
         android:fillColor="#FFFDFBF6"
         android:strokeColor="#FF1C1A17"
-        android:strokeWidth="1.5"
-        android:pathData="M43,34 h8 v18 h12 v6 h-20 z" />
+        android:strokeWidth="2"
+        android:pathData="M42,38 h8 v24 h16 v8 h-24 z" />
 
-    <!-- Small Fluorescent Yellow Accent Dot -->
+    <!-- Fluorescent Yellow Accent Dot in Top-Right quadrant of Plate -->
     <path
         android:fillColor="#FFFFC800"
         android:strokeColor="#FF1C1A17"
         android:strokeWidth="1.5"
-        android:pathData="M60,37 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+        android:pathData="M68,42 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0" />
+
+    <!-- Micro Riso Registration Mark -->
+    <path
+        android:strokeColor="#FFFDFBF6"
+        android:strokeWidth="1"
+        android:pathData="M34,34 L38,34 M34,34 L34,38" />
 </vector>

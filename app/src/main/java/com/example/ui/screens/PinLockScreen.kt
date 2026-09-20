@@ -123,7 +123,7 @@ fun PinLockScreen(
         when (pinMode) {
             PinMode.AUTHENTICATE -> {
                 if (pinManager.verifyPin(pin)) {
-                    haptics.confirm()
+                    haptics.celebrate()
                     onUnlocked()
                 } else {
                     triggerError("Incorrect PIN. Please try again.")
@@ -139,7 +139,7 @@ fun PinLockScreen(
             PinMode.CREATE_STEP_2 -> {
                 if (pin == tempPinForConfirmation) {
                     pinManager.setPin(pin)
-                    haptics.confirm()
+                    haptics.celebrate()
                     onUnlocked()
                 } else {
                     tempPinForConfirmation = ""

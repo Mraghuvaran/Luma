@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import com.example.ui.components.rememberLumaHaptics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -272,13 +273,20 @@ private fun QuickActionTile(
     onClick: () -> Unit,
     tag: String
 ) {
+    val haptics = rememberLumaHaptics()
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(LumaSurface)
             .border(1.dp, LumaBorderSubtle, RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .clickable(
+                role = androidx.compose.ui.semantics.Role.Button,
+                onClick = {
+                    haptics.confirm()
+                    onClick()
+                }
+            )
             .padding(14.dp)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically

@@ -57,8 +57,7 @@ import com.example.ui.theme.LumaTextPrimary
 import com.example.ui.theme.LumaTextSecondary
 import com.example.ui.theme.LumaViolet
 import com.example.ui.viewmodel.LumaUiState
-import java.text.NumberFormat
-import java.util.Locale
+import com.example.ui.util.LumaFormatUtils
 
 /**
  * Creative UI Pattern — Autonomous Reflection Report (Phase 8, §13)
@@ -84,7 +83,7 @@ fun ReflectionReportDialog(
         appendLine("Data Sovereignty: 100% On-Device SQLite")
         appendLine()
         appendLine("[MONEY DOMAIN]")
-        appendLine("• Outflow: ₹${NumberFormat.getNumberInstance(Locale("en", "IN")).format(totalSpent.toInt())}")
+        appendLine("• Outflow: ${LumaFormatUtils.formatRupees(totalSpent.toInt())}")
         appendLine("• Inflow: ₹95,000")
         appendLine("• Primary spend: Food (₹2,840/wk), Shopping (₹3,180/wk)")
         appendLine()

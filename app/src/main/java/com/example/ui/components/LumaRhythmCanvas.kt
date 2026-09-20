@@ -133,25 +133,32 @@ fun LumaRhythmCanvas(
                 .height(130.dp)
                 .pointerInput(points) {
                     detectTapGestures { offset ->
-                        val stepX = size.width / (points.size.coerceAtLeast(2) - 1)
-                        val index = (offset.x / stepX).toInt().coerceIn(0, points.size - 1)
+                        if (points.isEmpty()) return@detectTapGestures
+                        val maxIndex = points.size - 1
+                        if (maxIndex <= 0) {
+                            selectedIndex = 0
+                            return@detectTapGestures
+                        }
+                        val stepX = size.width / maxIndex.toFloat().coerceAtLeast(1f)
+                        val index = (offset.x / stepX).toInt().coerceIn(0, maxIndex)
                         selectedIndex = index
                     }
                 }
         ) {
             Canvas(modifier = Modifier.fillMaxWidth().height(130.dp)) {
-                if (points.isEmpty()) return@Canvas
+                if (points.isEmpty() || size.width <= 0f || size.height <= 0f) return@Canvas
 
                 val maxSpend = points.maxOfOrNull { it.spendAmount }?.coerceAtLeast(1000.0) ?: 1000.0
                 val width = size.width
                 val height = size.height
-                val stepX = width / (points.size - 1)
+                val pointCount = points.size
+                val stepX = if (pointCount > 1) width / (pointCount - 1).toFloat() else 0f
 
                 val rhythmPath = Path()
                 val fillPath = Path()
 
                 points.forEachIndexed { i, p ->
-                    val x = i * stepX
+                    val x = if (pointCount > 1) i * stepX else width / 2f
                     // Invert y: higher spend = wave peak near top
                     val normY = (p.spendAmount / maxSpend).toFloat().coerceIn(0.1f, 0.9f)
                     val y = height - (normY * (height - 30.dp.toPx())) - 15.dp.toPx()
@@ -200,7 +207,7 @@ fun LumaRhythmCanvas(
 
                 // Draw node indicators
                 points.forEachIndexed { i, p ->
-                    val x = i * stepX
+                    val x = if (pointCount > 1) i * stepX else width / 2f
                     val normY = (p.spendAmount / maxSpend).toFloat().coerceIn(0.1f, 0.9f)
                     val y = height - (normY * (height - 30.dp.toPx())) - 15.dp.toPx()
 

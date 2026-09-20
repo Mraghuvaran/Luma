@@ -161,6 +161,7 @@ fun DecisionCalibrationCanvas(
                     .padding(16.dp)
             ) {
                 Canvas(modifier = Modifier.matchParentSize()) {
+                    if (size.width <= 0f || size.height <= 0f) return@Canvas
                     val w = size.width
                     val h = size.height
 

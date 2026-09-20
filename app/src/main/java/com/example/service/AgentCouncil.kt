@@ -9,6 +9,7 @@ import com.example.data.model.ThoughtEntity
 import com.example.data.model.TimeActivityEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.Locale
@@ -537,12 +538,12 @@ class AgentCouncil(private val engine: LumaAgentEngine) {
     // ---------------------------------------------------------------------------------------
 
     private suspend fun readEvidence(dao: LumaDao): CouncilEvidence = CouncilEvidence(
-        expenses = dao.getAllExpenses().first(),
-        goals = dao.getAllGoals().first(),
-        decisions = dao.getAllDecisions().first(),
-        activities = dao.getAllActivities().first(),
-        thoughts = dao.getAllThoughts().first(),
-        chapters = dao.getAllChapters().first()
+        expenses = dao.getAllExpenses().firstOrNull() ?: emptyList(),
+        goals = dao.getAllGoals().firstOrNull() ?: emptyList(),
+        decisions = dao.getAllDecisions().firstOrNull() ?: emptyList(),
+        activities = dao.getAllActivities().firstOrNull() ?: emptyList(),
+        thoughts = dao.getAllThoughts().firstOrNull() ?: emptyList(),
+        chapters = dao.getAllChapters().firstOrNull() ?: emptyList()
     )
 
     private suspend fun delegateToGemini(

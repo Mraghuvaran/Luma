@@ -44,7 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.text.NumberFormat
+import com.example.ui.util.LumaFormatUtils
 import com.example.data.model.ThoughtEntity
 import com.example.service.InputCategory
 import com.example.ui.theme.EditorialMonoFontFamily
@@ -745,7 +745,7 @@ fun EditorialGoalProgressRow(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "$category · ₹${NumberFormat.getNumberInstance(Locale("en", "IN")).format(currentAmount.toInt())} of ₹${NumberFormat.getNumberInstance(Locale("en", "IN")).format(targetAmount.toInt())}",
+                    text = "$category · ${LumaFormatUtils.formatRupees(currentAmount.toInt())} of ${LumaFormatUtils.formatRupees(targetAmount.toInt())}",
                     style = TextStyle(
                         fontFamily = EditorialMonoFontFamily,
                         fontSize = 12.sp,
@@ -797,7 +797,7 @@ fun EditorialGoalProgressRow(
 
         Spacer(modifier = Modifier.height(8.dp))
         LinearProgressIndicator(
-            progress = { progress },
+            progress = { if (progress.isNaN()) 0f else progress.coerceIn(0f, 1f) },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(4.dp)

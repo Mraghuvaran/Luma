@@ -252,9 +252,9 @@ fun TimeScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    val focusRatio = if (totalMinutes > 0) focusMinutes.toFloat() / totalMinutes else 0.5f
+                    val focusRatio = if (totalMinutes > 0) (focusMinutes.toFloat() / totalMinutes).coerceIn(0f, 1f) else 0.5f
                     LinearProgressIndicator(
-                        progress = { focusRatio },
+                        progress = { if (focusRatio.isNaN()) 0.5f else focusRatio.coerceIn(0f, 1f) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(6.dp)

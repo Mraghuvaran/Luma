@@ -31,14 +31,16 @@ fun Modifier.halftoneModifier(
     patternType: HalftonePatternType = HalftonePatternType.RADIAL_DENSITY,
     centerFraction: Offset = Offset(0.5f, 0.5f)
 ): Modifier = this.drawBehind {
-    val density = this.density
-    val spacingPx = spacingDp * density
+    if (size.width <= 0f || size.height <= 0f || !size.width.isFinite() || !size.height.isFinite()) return@drawBehind
+
+    val density = this.density.coerceAtLeast(0.5f)
+    val spacingPx = (spacingDp.coerceAtLeast(2.0f) * density).coerceAtLeast(4f)
     val minRadiusPx = minDotRadiusDp * density
     val maxRadiusPx = maxDotRadiusDp * density
 
     val origin = Offset(
-        x = size.width * centerFraction.x,
-        y = size.height * centerFraction.y
+        x = size.width * centerFraction.x.coerceIn(0f, 1f),
+        y = size.height * centerFraction.y.coerceIn(0f, 1f)
     )
     val maxDistance = hypot(
         max(origin.x, size.width - origin.x),

@@ -77,7 +77,7 @@ import com.example.ui.theme.LumaTextPrimary
 import com.example.ui.theme.LumaTextSecondary
 import com.example.ui.theme.LumaViolet
 import com.example.ui.viewmodel.LumaUiState
-import java.text.NumberFormat
+import com.example.ui.util.LumaFormatUtils
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -124,12 +124,6 @@ fun HomeScreen(
 
     val todayFormatted = remember {
         SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(Date())
-    }
-
-    val currencyFormat = remember {
-        val f = NumberFormat.getCurrencyInstance(Locale("en", "IN"))
-        f.maximumFractionDigits = 0
-        f
     }
 
     val predictedCategory = remember(naturalLanguageQuery) {
@@ -198,7 +192,7 @@ fun HomeScreen(
                                 maxLines = 1
                             )
                             Text(
-                                text = "Good $greeting · ${currencyFormat.format(uiState.weekExpenses)} this week",
+                                text = "Good $greeting · ${LumaFormatUtils.formatRupees(uiState.weekExpenses.toInt())} this week",
                                 style = TextStyle(
                                     fontFamily = EditorialSansFontFamily,
                                     fontSize = 12.sp,
@@ -249,7 +243,7 @@ fun HomeScreen(
                                     .clickable(
                                         role = Role.Button,
                                         onClick = {
-                                            haptics.confirm()
+                                            haptics.agentPulse()
                                             onOpenAgentChat()
                                         }
                                     )
@@ -320,13 +314,16 @@ fun HomeScreen(
                     onQueryChange = { naturalLanguageQuery = it },
                     onCategorizeAndSubmit = { rawInput ->
                         if (onFileNaturalLanguageInput != null) {
+                            haptics.agentPulse()
                             isSubmittingQuery = true
                             onFileNaturalLanguageInput(rawInput) { success, category, message ->
                                 isSubmittingQuery = false
                                 if (success) {
+                                    haptics.confirm()
                                     naturalLanguageQuery = ""
                                     userStatusMessage = message
                                 } else {
+                                    haptics.reject()
                                     userStatusMessage = message
                                 }
                             }
@@ -486,7 +483,7 @@ fun HomeScreen(
             ) {
                 EditorialStatDisplay(
                     label = "Net Liquidity",
-                    value = currencyFormat.format(uiState.currentBalance.toInt()),
+                    value = LumaFormatUtils.formatRupees(uiState.currentBalance.toInt()),
                     deltaNote = "State: Calm / Predictable",
                     accentColor = LumaTextPrimary,
                     valueFontSize = adaptiveScale.typography.statFigure,
@@ -494,7 +491,7 @@ fun HomeScreen(
                 )
                 EditorialStatDisplay(
                     label = "7-Day Velocity",
-                    value = currencyFormat.format(uiState.weekExpenses.toInt()),
+                    value = LumaFormatUtils.formatRupees(uiState.weekExpenses.toInt()),
                     deltaNote = "Across Food, Transit, Work",
                     accentColor = LumaMint,
                     valueFontSize = adaptiveScale.typography.statFigure,
