@@ -1,11 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,18 +30,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.LocalRisoTheme
 import com.example.ui.theme.LumaAmber
-import com.example.ui.theme.LumaBorderGlowing
 import com.example.ui.theme.LumaBorderSubtle
 import com.example.ui.theme.LumaCoral
 import com.example.ui.theme.LumaCyan
@@ -57,10 +55,10 @@ import com.example.ui.theme.LumaMint
 import com.example.ui.theme.LumaSurface
 import com.example.ui.theme.LumaSurfaceElevated
 import com.example.ui.theme.LumaSurfaceHighlight
-import com.example.ui.theme.LumaTextMuted
 import com.example.ui.theme.LumaTextPrimary
 import com.example.ui.theme.LumaTextSecondary
 import com.example.ui.theme.LumaViolet
+import com.example.ui.util.LumaFormatUtils
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -84,34 +82,38 @@ data class ConstellationEdge(
 /**
  * Clean Domain Correlation Architecture
  * Grounded data visualization showing statistical relationships between life domains.
- * Designed with precision and restraint, avoiding artificial particle/star effects.
+ * Node values are derived from real records; edges are passed in only when a
+ * real correlation has been computed, so the graph never invents a relationship.
  */
 @Composable
 fun LumaConstellationCanvas(
     modifier: Modifier = Modifier,
+    totalSpend: Double = 0.0,
+    deepWorkHours: Float = 0f,
+    thoughtCount: Int = 0,
+    decisionCount: Int = 0,
+    activeChapterCount: Int = 0,
+    edges: List<ConstellationEdge> = emptyList(),
     onSelectRelationship: (ConstellationEdge) -> Unit = {}
 ) {
-    val nodes = remember {
+    val nodes = remember(totalSpend, deepWorkHours, thoughtCount, decisionCount, activeChapterCount) {
         listOf(
-            ConstellationNode("money", "Money", LumaMint, "₹82.4k", (3.14159f * 0.1f)),
-            ConstellationNode("time", "Time", LumaAmber, "126h", (3.14159f * 0.55f)),
-            ConstellationNode("mind", "Mind", LumaViolet, "42 notes", (3.14159f * 0.95f)),
-            ConstellationNode("decisions", "Decisions", LumaCoral, "81% score", (3.14159f * 1.4f)),
-            ConstellationNode("chapters", "Chapters", LumaCyan, "Active Era", (3.14159f * 1.8f))
+            ConstellationNode("money", "Money", LumaMint, LumaFormatUtils.formatRupees(totalSpend), (3.14159f * 0.1f)),
+            ConstellationNode("time", "Time", LumaAmber, "%.1fh focus".format(deepWorkHours), (3.14159f * 0.55f)),
+            ConstellationNode("mind", "Mind", LumaViolet, "$thoughtCount thoughts", (3.14159f * 0.95f)),
+            ConstellationNode("decisions", "Decisions", LumaCoral, "$decisionCount decisions", (3.14159f * 1.4f)),
+            ConstellationNode("chapters", "Chapters", LumaCyan, "$activeChapterCount active", (3.14159f * 1.8f))
         )
     }
 
-    val edges = remember {
-        listOf(
-            ConstellationEdge("time", "money", 0.78f, "Calendar density ↔ Food delivery (+0.78)"),
-            ConstellationEdge("time", "mind", 0.84f, "Morning focus ↔ Deep reflections (+0.84)"),
-            ConstellationEdge("decisions", "money", 0.65f, "Budget targets ↔ Decision confidence (+0.65)"),
-            ConstellationEdge("chapters", "mind", 0.91f, "Life era goals ↔ Thought clarity (+0.91)")
-        )
-    }
-
-    var selectedEdge by remember { mutableStateOf(edges.firstOrNull()) }
+    var selectedEdge by remember(edges) { mutableStateOf(edges.firstOrNull()) }
     val haptics = rememberLumaHaptics()
+    val risoTheme = LocalRisoTheme.current
+    val textMeasurer = rememberTextMeasurer()
+    val nodeLabelStyle = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = risoTheme.inkColor)
+    val nodeValueStyle = TextStyle(fontSize = 8.sp, color = risoTheme.inkSoftColor)
+
+    val currentEdge = selectedEdge?.let { sel -> edges.find { it.fromId == sel.fromId && it.toId == sel.toId } }
 
     Box(
         modifier = modifier
@@ -120,6 +122,10 @@ fun LumaConstellationCanvas(
             .background(LumaSurface)
             .border(1.dp, LumaBorderSubtle, RoundedCornerShape(18.dp))
             .padding(18.dp)
+            .semantics {
+                contentDescription = "Domain graph: five life domains ($totalSpend rupees spend, $thoughtCount thoughts) with ${edges.size} computed links"
+                stateDescription = currentEdge?.label ?: "No links computed yet"
+            }
             .testTag("luma_constellation_card")
     ) {
         Column {
@@ -177,7 +183,7 @@ fun LumaConstellationCanvas(
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
-                        text = "5 Domains · 4 Links",
+                        text = "5 Domains · ${edges.size} Link${if (edges.size == 1) "" else "s"}",
                         color = LumaTextSecondary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
@@ -207,7 +213,7 @@ fun LumaConstellationCanvas(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(210.dp)
-                        .pointerInput(Unit) {
+                        .pointerInput(edges) {
                             detectTapGestures { offset ->
                                 val center = Offset(size.width / 2f, size.height / 2f)
                                 val radius = (size.width.coerceAtMost(size.height) / 2f) * 0.70f
@@ -217,6 +223,29 @@ fun LumaConstellationCanvas(
                                     node.id to Offset(nx, ny)
                                 }
 
+                                // 1. Node hit-testing: tap a domain node to inspect
+                                //    its first computed link (if it has one).
+                                val tappedNode = nodes.minByOrNull { node ->
+                                    val pos = nodePositions[node.id] ?: center
+                                    sqrt((offset.x - pos.x) * (offset.x - pos.x) + (offset.y - pos.y) * (offset.y - pos.y))
+                                }
+                                if (tappedNode != null) {
+                                    val pos = nodePositions[tappedNode.id] ?: center
+                                    val nodeDist = sqrt((offset.x - pos.x) * (offset.x - pos.x) + (offset.y - pos.y) * (offset.y - pos.y))
+                                    if (nodeDist <= 28.dp.toPx()) {
+                                        val incident = edges.find {
+                                            it.fromId == tappedNode.id || it.toId == tappedNode.id
+                                        }
+                                        if (incident != null) {
+                                            haptics.resonancePulse()
+                                            selectedEdge = incident
+                                            onSelectRelationship(incident)
+                                        }
+                                        return@detectTapGestures
+                                    }
+                                }
+
+                                // 2. Edge midpoint hit-testing
                                 var closestEdge = selectedEdge
                                 var minDist = Float.MAX_VALUE
 
@@ -259,11 +288,11 @@ fun LumaConstellationCanvas(
                         node.id to Offset(x, y)
                     }
 
-                    // Draw connecting edges
+                    // Draw connecting edges (only real, computed correlations)
                     edges.forEach { edge ->
                         val p1 = nodePositions[edge.fromId] ?: center
                         val p2 = nodePositions[edge.toId] ?: center
-                        val isSelected = edge == selectedEdge
+                        val isSelected = edge == currentEdge
 
                         val strokeWidth = if (isSelected) 2.5.dp.toPx() else 1.2.dp.toPx()
                         val edgeColor = if (isSelected) LumaCyan else borderSubtleColor.copy(alpha = 0.8f)
@@ -283,10 +312,10 @@ fun LumaConstellationCanvas(
                         center = center
                     )
 
-                    // Draw domain nodes
+                    // Draw domain nodes + honest labels derived from real records
                     nodes.forEach { node ->
                         val pos = nodePositions[node.id] ?: center
-                        val isConnectedToSelected = selectedEdge?.let { edge ->
+                        val isConnectedToSelected = currentEdge?.let { edge ->
                             edge.fromId == node.id || edge.toId == node.id
                         } ?: false
 
@@ -316,6 +345,18 @@ fun LumaConstellationCanvas(
                             radius = 4.dp.toPx(),
                             center = pos
                         )
+
+                        // Name + value label under the node
+                        val nameLayout = textMeasurer.measure(node.name, nodeLabelStyle)
+                        drawText(
+                            nameLayout,
+                            topLeft = Offset(pos.x - nameLayout.size.width / 2f, pos.y + 14.dp.toPx())
+                        )
+                        val valueLayout = textMeasurer.measure(node.statValue, nodeValueStyle)
+                        drawText(
+                            valueLayout,
+                            topLeft = Offset(pos.x - valueLayout.size.width / 2f, pos.y + 25.dp.toPx())
+                        )
                     }
                 }
             }
@@ -323,7 +364,6 @@ fun LumaConstellationCanvas(
             Spacer(modifier = Modifier.height(14.dp))
 
             // Active Relationship Detail Card
-            val currentEdge = selectedEdge
             if (currentEdge != null) {
                 Box(
                     modifier = Modifier
@@ -367,12 +407,30 @@ fun LumaConstellationCanvas(
                         Spacer(modifier = Modifier.height(4.dp))
 
                         Text(
-                            text = "Tap nodes to inspect different life domain correlations calculated strictly on-device.",
+                            text = "Tap a node or the line between two domains. Correlations are computed on-device from your recent records.",
                             style = MaterialTheme.typography.bodySmall,
                             color = LumaTextSecondary,
                             fontSize = 11.sp
                         )
                     }
+                }
+            } else {
+                // Honest empty state: no relationship is claimed until one is computed.
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(LumaSurfaceElevated)
+                        .border(1.dp, LumaBorderSubtle, RoundedCornerShape(16.dp))
+                        .padding(14.dp)
+                ) {
+                    Text(
+                        text = "No cross-domain links computed yet. A link appears once at least 4 recent days hold both sides of a relationship — correlations are calculated on-device from your own records.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LumaTextSecondary,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp
+                    )
                 }
             }
         }

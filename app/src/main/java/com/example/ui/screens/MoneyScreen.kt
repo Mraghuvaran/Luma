@@ -52,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.ExpenseCategories
 import com.example.data.model.ExpenseEntity
 import com.example.data.model.GoalEntity
 import com.example.ui.components.LumaButton
@@ -91,7 +92,21 @@ fun MoneyScreen(
     modifier: Modifier = Modifier
 ) {
     var selectedCategoryFilter by remember { mutableStateOf("All") }
-    val categories = listOf("All", "Food", "Travel", "Shopping", "Health", "Learning", "Work", "Income")
+    // Every standard category, plus "All"/"Income", plus any category actually
+    // present on a recorded expense so no entry can become un-filterable.
+    val categories = remember(uiState.expenses) {
+        val presentExtras = uiState.expenses
+            .filter { !it.isIncome }
+            .map { it.category }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .filter { cat ->
+                !ExpenseCategories.standard.any { it.equals(cat, ignoreCase = true) } &&
+                    !cat.equals(ExpenseCategories.income, ignoreCase = true)
+            }
+            .sorted()
+        listOf("All") + ExpenseCategories.standard + ExpenseCategories.income + presentExtras
+    }
 
     val filteredExpenses = remember(uiState.expenses, selectedCategoryFilter) {
         if (selectedCategoryFilter == "All") {
@@ -211,7 +226,7 @@ fun MoneyScreen(
                 // Inflow
                 FlowStatCard(
                     title = "Total Inflow",
-                    amount = LumaFormatUtils.formatRupees(totalIncome.toInt()),
+                    amount = LumaFormatUtils.formatRupees(totalIncome),
                     icon = Icons.Default.ArrowDownward,
                     color = LumaMint,
                     modifier = Modifier.weight(1f)
@@ -220,7 +235,7 @@ fun MoneyScreen(
                 // Outflow
                 FlowStatCard(
                     title = "Total Outflow",
-                    amount = LumaFormatUtils.formatRupees(totalSpent.toInt()),
+                    amount = LumaFormatUtils.formatRupees(totalSpent),
                     icon = Icons.Default.ArrowUpward,
                     color = LumaCoral,
                     modifier = Modifier.weight(1f)
@@ -475,7 +490,7 @@ private fun CategoryProgressRow(
                 color = LumaTextPrimary
             )
             Text(
-                text = "₹${amount.toInt()}  (${(ratio * 100).toInt()}%)",
+                text = "${LumaFormatUtils.formatRupees(amount)}  (${(ratio * 100).toInt()}%)",
                 style = MaterialTheme.typography.bodySmall,
                 color = LumaTextSecondary
             )
@@ -538,7 +553,7 @@ private fun GoalMilestoneCard(
                         color = LumaTextPrimary
                     )
                     Text(
-                        text = "Target: ₹${goal.targetAmount.toInt()} · Saved: ₹${goal.currentAmount.toInt()}",
+                        text = "Target: ${LumaFormatUtils.formatRupees(goal.targetAmount)} · Saved: ${LumaFormatUtils.formatRupees(goal.currentAmount)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = LumaTextSecondary
                     )
@@ -663,7 +678,7 @@ private fun TransactionRow(
 
         Column(horizontalAlignment = Alignment.End) {
             Text(
-                text = "${if (expense.isIncome) "+" else ""}${LumaFormatUtils.formatRupees(expense.amount.toInt())}",
+                text = "${if (expense.isIncome) "+" else ""}${LumaFormatUtils.formatRupees(expense.amount)}",
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Bold,
                 color = if (expense.isIncome) LumaMint else LumaTextPrimary

@@ -6,6 +6,7 @@ import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -100,6 +101,9 @@ fun rememberLumaAdaptiveScale(windowSizeClass: WindowSizeClass? = null): LumaAda
     val screenHeightDp = configuration.screenHeightDp.dp
     val fontScale = configuration.fontScale
 
+    // Computed scale is remembered so callers get a referentially stable
+    // instance across recompositions with unchanged inputs.
+    return remember(windowSizeClass, screenWidthDp, screenHeightDp, fontScale) {
     val widthSizeClass = windowSizeClass?.widthSizeClass ?: when {
         screenWidthDp < 600.dp -> WindowWidthSizeClass.Compact
         screenWidthDp < 840.dp -> WindowWidthSizeClass.Medium
@@ -191,7 +195,7 @@ fun rememberLumaAdaptiveScale(windowSizeClass: WindowSizeClass? = null): LumaAda
         )
     }
 
-    return LumaAdaptiveScale(
+    LumaAdaptiveScale(
         windowSizeClass = windowSizeClass,
         spacing = spacing,
         typography = typography,
@@ -199,4 +203,5 @@ fun rememberLumaAdaptiveScale(windowSizeClass: WindowSizeClass? = null): LumaAda
         isExpandedWidth = isExpanded,
         isTallScreen = isLongFormDevice
     )
+    }
 }

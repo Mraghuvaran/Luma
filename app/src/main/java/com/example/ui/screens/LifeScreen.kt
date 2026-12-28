@@ -23,10 +23,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Shield
@@ -35,12 +35,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,12 +52,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.ConnectedSourceEntity
 import com.example.data.model.LifeChapterEntity
-import com.example.ui.components.DomainBadge
+import com.example.data.model.PatternInsightEntity
+import com.example.ui.components.InsightCard
+import com.example.ui.components.rememberLumaHaptics
 import com.example.ui.theme.EditorialMonoFontFamily
 import com.example.ui.theme.EditorialSerifFontFamily
 import com.example.ui.theme.LocalLumaAdaptiveScale
+import com.example.ui.theme.LocalRisoTheme
 import com.example.ui.theme.LumaAmber
-import com.example.ui.theme.LumaBorderGlowing
 import com.example.ui.theme.LumaBorderSubtle
 import com.example.ui.theme.LumaCoral
 import com.example.ui.theme.LumaCyan
@@ -68,11 +74,11 @@ import com.example.ui.viewmodel.LumaUiState
 import com.example.ui.util.LumaFormatUtils
 
 /**
- * Luma Mirror & Personal OS Experience (§7 Stage 4, 7, 8 & §13, §35)
+ * Luma Life & Personal OS Experience (§7 Stage 4, 7, 8 & §13, §35)
  * The grand synthesis of cross-domain life reality, connected sources, and life chapters.
  */
 @Composable
-fun MirrorScreen(
+fun LifeScreen(
     uiState: LumaUiState,
     onOpenSourceConsent: (ConnectedSourceEntity) -> Unit,
     onOpenReflectionReport: () -> Unit = {},
@@ -80,10 +86,13 @@ fun MirrorScreen(
     onOpenAddChapter: () -> Unit = {},
     onOpenIntegrationsHub: () -> Unit = {},
     onInspectChapter: ((LifeChapterEntity) -> Unit)? = null,
+    onOpenInsight: (PatternInsightEntity) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val mirror = uiState.mirrorSummary
     val adaptiveScale = LocalLumaAdaptiveScale.current
+    val risoTheme = LocalRisoTheme.current
+    val haptics = rememberLumaHaptics()
 
     BoxWithConstraints(
         modifier = modifier
@@ -129,30 +138,60 @@ fun MirrorScreen(
                         )
                     )
 
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(LumaSurfaceElevated)
-                            .border(1.dp, LumaBorderSubtle, RoundedCornerShape(8.dp))
-                            .clickable(onClick = onOpenReflectionReport)
-                            .padding(horizontal = 12.dp, vertical = 7.dp)
-                            .testTag("open_reflection_report_button"),
-                        contentAlignment = Alignment.Center
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        // Light / Dark Theme Mode Toggle
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(risoTheme.cardColor)
+                                .border(1.2.dp, risoTheme.inkColor.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+                                .clickable(
+                                    role = Role.Button,
+                                    onClick = {
+                                        haptics.confirm()
+                                        risoTheme.toggleTheme()
+                                    }
+                                )
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                                .testTag("life_toggle_theme_button"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Icon(
-                                imageVector = Icons.Default.AutoAwesome,
-                                contentDescription = null,
-                                tint = LumaCyan,
-                                modifier = Modifier.size(14.dp)
+                                imageVector = if (risoTheme.isDark) Icons.Default.LightMode else Icons.Default.DarkMode,
+                                contentDescription = if (risoTheme.isDark) "Switch to Light Theme" else "Switch to Dark Theme",
+                                tint = risoTheme.inkColor,
+                                modifier = Modifier.size(13.dp)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Life Report",
-                                color = LumaTextPrimary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
-                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(LumaSurfaceElevated)
+                                .border(1.dp, LumaBorderSubtle, RoundedCornerShape(8.dp))
+                                .clickable(onClick = onOpenReflectionReport)
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                                .testTag("open_reflection_report_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = LumaCyan,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Life Report",
+                                    color = LumaTextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
                         }
                     }
                 }
@@ -160,7 +199,7 @@ fun MirrorScreen(
                 Spacer(modifier = Modifier.height(4.dp))
 
                 Text(
-                    text = "Life Mirror",
+                    text = "Life",
                     style = TextStyle(
                         fontFamily = EditorialSerifFontFamily,
                         fontSize = 24.sp,
@@ -195,7 +234,7 @@ fun MirrorScreen(
                         )
 
                         Text(
-                            text = "March 2026",
+                            text = remember { SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date()) },
                             color = LumaTextSecondary,
                             fontSize = 12.sp
                         )
@@ -255,6 +294,28 @@ fun MirrorScreen(
             }
         }
 
+        // 2b. Noticed Patterns — compact cross-domain hypotheses (up to 3)
+        if (uiState.insights.isNotEmpty()) {
+            item {
+                Text(
+                    text = "Noticed Patterns",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = LumaTextPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            items(uiState.insights.take(3), key = { "insight_${it.id}" }) { insight ->
+                InsightCard(
+                    insight = insight,
+                    onExploreEvidence = { onOpenInsight(insight) },
+                    onDismiss = {},
+                    onSave = {},
+                    onCorrect = { onOpenInsight(insight) }
+                )
+            }
+        }
+
         // 3. Life Chapters
         item {
             Row(
@@ -307,7 +368,7 @@ fun MirrorScreen(
                 }
             }
         } else {
-            items(uiState.chapters, key = { it.id }) { chapter ->
+            items(uiState.chapters, key = { "chapter_${it.id}" }) { chapter ->
                 ChapterCard(
                     chapter = chapter,
                     onClick = { onInspectChapter?.invoke(chapter) }
@@ -330,7 +391,7 @@ fun MirrorScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "On-device storage · Zero cloud sync",
+                        text = "On-device storage · No background sync",
                         style = MaterialTheme.typography.bodySmall,
                         color = LumaTextSecondary,
                         fontSize = 12.sp
@@ -475,7 +536,7 @@ fun MirrorScreen(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
-                        text = "All personal inputs, financial signals, time calendars, and thought journals reside exclusively in your local on-device database. No telemetry, third-party analytics, or external server sync.",
+                        text = "Your financial signals, time calendars, and thought journals live in your local on-device database. No telemetry and no analytics. The one exception: when you use the agent chat or pattern analysis, the relevant records are sent to Google's Gemini API for processing.",
                         style = MaterialTheme.typography.bodySmall,
                         color = LumaTextSecondary,
                         lineHeight = 18.sp

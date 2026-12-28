@@ -1,109 +1,59 @@
 package com.example.ui
 
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.Lightbulb
-import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.windowsizeclass.WindowSizeClass
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.data.model.*
-import com.example.ui.components.DesignInfoPanel
-import com.example.ui.components.LumaBackground
-import com.example.ui.components.LumaLens
-import com.example.ui.components.LumaNavigationDock
-import com.example.ui.theme.RisoColorTokens
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.rememberDrawerState
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
-import com.example.ui.screens.HomeScreen
-import com.example.ui.screens.MindScreen
-import com.example.ui.screens.MirrorScreen
-import com.example.ui.screens.MoneyScreen
-import com.example.ui.screens.PatternsScreen
-import com.example.ui.screens.TimeScreen
-import com.example.ui.screens.dialogs.AddActivityDialog
-import com.example.ui.screens.dialogs.AddChapterDialog
-import com.example.ui.screens.dialogs.AddDecisionDialog
-import com.example.ui.screens.dialogs.AddThoughtDialog
-import com.example.ui.screens.dialogs.InsightDetailDialog
-import com.example.ui.screens.dialogs.IntegrationsHubDialog
-import com.example.ui.screens.dialogs.LumaAgentDialog
-import com.example.ui.screens.dialogs.QuickCaptureMenuDialog
-import com.example.ui.screens.dialogs.ReflectionReportDialog
-import com.example.ui.screens.dialogs.RisoDesignSpecDialog
-import com.example.ui.screens.dialogs.SignatureAddExpenseDialog
-import com.example.ui.screens.dialogs.SourceConsentDialog
-import com.example.ui.screens.dialogs.SovereignVaultDialog
-import com.example.ui.theme.LumaCoral
-import com.example.ui.theme.LumaCyan
-import com.example.ui.theme.LumaDeepNavy
-import com.example.ui.theme.LumaSurface
-import com.example.ui.theme.LumaSurfaceElevated
-import com.example.ui.theme.LumaTextMuted
-import com.example.ui.theme.LumaTextPrimary
-import com.example.ui.theme.LumaTextSecondary
-import com.example.ui.theme.LumaViolet
-import androidx.compose.material3.windowsizeclass.WindowSizeClass
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.example.service.AuthManager
+import com.example.data.model.ConnectedSourceEntity
+import com.example.data.model.PatternInsightEntity
 import com.example.service.PinSecurityManager
-import com.example.ui.screens.AuthScreen
+import com.example.ui.components.LumaBackground
+import com.example.ui.components.LumaLens
+import com.example.ui.components.LumaNavigationDock
+import com.example.ui.screens.LifeScreen
+import com.example.ui.screens.MindScreen
+import com.example.ui.screens.MoneyScreen
 import com.example.ui.screens.PinLockScreen
-import com.example.ui.viewmodel.LumaViewModel
-
+import com.example.ui.screens.TimeScreen
+import com.example.ui.screens.dialogs.AddActivityDialog
+import com.example.ui.screens.dialogs.AddChapterDialog
+import com.example.ui.screens.dialogs.AddDecisionDialog
+import com.example.ui.screens.dialogs.AddThoughtDialog
 import com.example.ui.screens.dialogs.InspectableItem
+import com.example.ui.screens.dialogs.InsightDetailDialog
+import com.example.ui.screens.dialogs.IntegrationsHubDialog
 import com.example.ui.screens.dialogs.ItemInspectorDialog
+import com.example.ui.screens.dialogs.LumaAgentDialog
+import com.example.ui.screens.dialogs.ReflectionReportDialog
+import com.example.ui.screens.dialogs.SignatureAddExpenseDialog
+import com.example.ui.screens.dialogs.SourceConsentDialog
+import com.example.ui.screens.dialogs.SovereignVaultDialog
+import com.example.ui.viewmodel.LumaUiEvent
+import com.example.ui.viewmodel.LumaViewModel
 
 /**
  * Root Composable for Luma Personal OS
@@ -114,34 +64,39 @@ fun LumaApp(
     windowSizeClass: WindowSizeClass? = null,
     viewModel: LumaViewModel = viewModel()
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val pinSecurityManager = remember { PinSecurityManager(context) }
-    var isAppUnlocked by remember { mutableStateOf(!pinSecurityManager.isPinSet()) }
+    var isAppUnlocked by rememberSaveable { mutableStateOf(!pinSecurityManager.isPinSet()) }
 
-    val authManager = remember { AuthManager(context) }
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = navBackStackEntry?.destination?.route ?: LumaLens.SNAPSHOT.route
+    val currentRoute = navBackStackEntry?.destination?.route ?: LumaLens.MONEY.route
     val currentLens = LumaLens.fromRoute(currentRoute)
 
-    // Dialog & Sheet states
-    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-    val coroutineScope = rememberCoroutineScope()
-    var showQuickActionSheet by remember { mutableStateOf(false) }
-    var showAddExpenseDialog by remember { mutableStateOf(false) }
-    var showAddThoughtDialog by remember { mutableStateOf(false) }
-    var showAddActivityDialog by remember { mutableStateOf(false) }
-    var showAddDecisionDialog by remember { mutableStateOf(false) }
-    var showReflectionReport by remember { mutableStateOf(false) }
-    var showAddChapterDialog by remember { mutableStateOf(false) }
-    var showSovereignVault by remember { mutableStateOf(false) }
-    var showIntegrationsHub by remember { mutableStateOf(false) }
-    var showAgentChatDialog by remember { mutableStateOf(false) }
-    var showRisoDesignSpec by remember { mutableStateOf(false) }
+    // Dialog states
+    var showAddExpenseDialog by rememberSaveable { mutableStateOf(false) }
+    var showAddThoughtDialog by rememberSaveable { mutableStateOf(false) }
+    var showAddActivityDialog by rememberSaveable { mutableStateOf(false) }
+    var showAddDecisionDialog by rememberSaveable { mutableStateOf(false) }
+    var showReflectionReport by rememberSaveable { mutableStateOf(false) }
+    var showAddChapterDialog by rememberSaveable { mutableStateOf(false) }
+    var showSovereignVault by rememberSaveable { mutableStateOf(false) }
+    var showIntegrationsHub by rememberSaveable { mutableStateOf(false) }
+    var showAgentChatDialog by rememberSaveable { mutableStateOf(false) }
     var selectedInsightForDetail by remember { mutableStateOf<PatternInsightEntity?>(null) }
     var selectedSourceForConsent by remember { mutableStateOf<ConnectedSourceEntity?>(null) }
     var inspectedItem by remember { mutableStateOf<InspectableItem?>(null) }
+
+    // One-shot user messages from the ViewModel (save failures, scan errors, …)
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(viewModel) {
+        viewModel.uiEvents.collect { event ->
+            when (event) {
+                is LumaUiEvent.ShowMessage -> snackbarHostState.showSnackbar(event.message)
+            }
+        }
+    }
 
     // Sovereign 4-Digit PIN Lock Screen Check
     if (!isAppUnlocked) {
@@ -152,171 +107,87 @@ fun LumaApp(
         return
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        drawerContent = {
-            ModalDrawerSheet(
-                drawerShape = RoundedCornerShape(0.dp),
-                drawerContainerColor = RisoColorTokens.PaperStock,
-                modifier = Modifier.widthIn(max = 380.dp)
+    LumaBackground {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.statusBars)
+        ) {
+            NavHost(
+                navController = navController,
+                startDestination = LumaLens.MONEY.route,
+                modifier = Modifier.fillMaxSize()
             ) {
-                DesignInfoPanel(
-                    onClose = { coroutineScope.launch { drawerState.close() } }
-                )
-            }
-        }
-    ) {
-        LumaBackground {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.statusBars)
-            ) {
-                NavHost(
-                    navController = navController,
-                    startDestination = LumaLens.SNAPSHOT.route,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    composable(LumaLens.SNAPSHOT.route) {
-                        HomeScreen(
-                            uiState = uiState,
-                            onExploreInsight = { selectedInsightForDetail = it },
-                            onDismissInsight = { viewModel.dismissInsight(it) },
-                            onSaveInsight = { viewModel.saveInsight(it) },
-                            onCorrectInsight = { selectedInsightForDetail = it },
-                            onOpenAddExpense = { showAddExpenseDialog = true },
-                            onNavigateToMirror = {
-                                navController.navigate(LumaLens.MIRROR.route) {
-                                    launchSingleTop = true
-                                }
-                            },
-                            dao = viewModel.getDao(),
-                            onFileNaturalLanguageInput = { rawText, callback ->
-                                viewModel.parseAndFileNaturalLanguageInput(rawText, callback)
-                            },
-                            onPredictCategory = { rawText ->
-                                viewModel.predictInputCategoryLocally(rawText)
-                            },
-                            onOpenAgentChat = { showAgentChatDialog = true },
-                            onOpenDesignSpec = {
-                                coroutineScope.launch { drawerState.open() }
-                            },
-                            onOpenAuth = {
-                                navController.navigate("auth") {
-                                    launchSingleTop = true
-                                }
-                            },
-                            onInspectExpense = { inspectedItem = InspectableItem.Expense(it) },
-                            onInspectThought = { inspectedItem = InspectableItem.Thought(it) }
-                        )
-                    }
-                    composable(LumaLens.MONEY.route) {
-                        MoneyScreen(
-                            uiState = uiState,
-                            onOpenAddExpense = { showAddExpenseDialog = true },
-                            onContributeGoal = { id, amt -> viewModel.contributeToGoal(id, amt) },
-                            onOpenIntegrationsHub = { showIntegrationsHub = true },
-                            onInspectExpense = { inspectedItem = InspectableItem.Expense(it) },
-                            onInspectGoal = { inspectedItem = InspectableItem.Goal(it) }
-                        )
-                    }
-                    composable(LumaLens.TIME.route) {
-                        TimeScreen(
-                            uiState = uiState,
-                            onOpenSourceSettings = { showIntegrationsHub = true },
-                            onOpenAddActivity = { showAddActivityDialog = true },
-                            onInspectActivity = { inspectedItem = InspectableItem.Activity(it) }
-                        )
-                    }
-                    composable(LumaLens.MIND.route) {
-                        MindScreen(
-                            uiState = uiState,
-                            onOpenAddThought = { showAddThoughtDialog = true },
-                            onOpenAddDecision = { showAddDecisionDialog = true },
-                            onResolveDecision = { id, outcome, reflection ->
-                                viewModel.resolveDecision(id, outcome, reflection)
-                            },
-                            onOpenIntegrationsHub = { showIntegrationsHub = true },
-                            onInspectThought = { inspectedItem = InspectableItem.Thought(it) },
-                            onInspectDecision = { inspectedItem = InspectableItem.Decision(it) }
-                        )
-                    }
-                    composable(LumaLens.PATTERNS.route) {
-                        PatternsScreen(
-                            uiState = uiState,
-                            onExploreInsight = { selectedInsightForDetail = it },
-                            onDismissInsight = { viewModel.dismissInsight(it) },
-                            onSaveInsight = { viewModel.saveInsight(it) },
-                            onCorrectInsight = { selectedInsightForDetail = it }
-                        )
-                    }
-                    composable(LumaLens.MIRROR.route) {
-                        MirrorScreen(
-                            uiState = uiState,
-                            onOpenSourceConsent = { selectedSourceForConsent = it },
-                            onOpenReflectionReport = { showReflectionReport = true },
-                            onOpenSovereignVault = { showSovereignVault = true },
-                            onOpenAddChapter = { showAddChapterDialog = true },
-                            onOpenIntegrationsHub = { showIntegrationsHub = true },
-                            onInspectChapter = { inspectedItem = InspectableItem.Chapter(it) }
-                        )
-                    }
-                    composable("auth") {
-                        AuthScreen(
-                            authManager = authManager,
-                            onNavigateBack = { navController.popBackStack() },
-                            onNavigateToModule = { targetRoute ->
-                                navController.navigate(targetRoute) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            }
-                        )
-                    }
+                composable(LumaLens.MONEY.route) {
+                    MoneyScreen(
+                        uiState = uiState,
+                        onOpenAddExpense = { showAddExpenseDialog = true },
+                        onContributeGoal = { id, amt -> viewModel.contributeToGoal(id, amt) },
+                        onOpenIntegrationsHub = { showIntegrationsHub = true },
+                        onInspectExpense = { inspectedItem = InspectableItem.Expense(it) },
+                        onInspectGoal = { inspectedItem = InspectableItem.Goal(it) }
+                    )
                 }
-
-                // Floating Navigation Dock
-                if (currentRoute != "auth") {
-                    LumaNavigationDock(
-                        currentLens = currentLens,
-                        onLensSelect = { lens ->
-                            if (currentRoute != lens.route) {
-                                navController.navigate(lens.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            }
+                composable(LumaLens.TIME.route) {
+                    TimeScreen(
+                        uiState = uiState,
+                        onOpenSourceSettings = { showIntegrationsHub = true },
+                        onOpenAddActivity = { showAddActivityDialog = true },
+                        onInspectActivity = { inspectedItem = InspectableItem.Activity(it) }
+                    )
+                }
+                composable(LumaLens.MIND.route) {
+                    MindScreen(
+                        uiState = uiState,
+                        onOpenAddThought = { showAddThoughtDialog = true },
+                        onOpenAddDecision = { showAddDecisionDialog = true },
+                        onResolveDecision = { id, outcome, reflection ->
+                            viewModel.resolveDecision(id, outcome, reflection)
                         },
-                        onQuickActionClick = { showQuickActionSheet = true },
-                        modifier = Modifier.align(Alignment.BottomCenter)
+                        onOpenIntegrationsHub = { showIntegrationsHub = true },
+                        onInspectThought = { inspectedItem = InspectableItem.Thought(it) },
+                        onInspectDecision = { inspectedItem = InspectableItem.Decision(it) }
+                    )
+                }
+                composable(LumaLens.LIFE.route) {
+                    LifeScreen(
+                        uiState = uiState,
+                        onOpenSourceConsent = { selectedSourceForConsent = it },
+                        onOpenReflectionReport = { showReflectionReport = true },
+                        onOpenSovereignVault = { showSovereignVault = true },
+                        onOpenAddChapter = { showAddChapterDialog = true },
+                        onOpenIntegrationsHub = { showIntegrationsHub = true },
+                        onInspectChapter = { inspectedItem = InspectableItem.Chapter(it) },
+                        onOpenInsight = { selectedInsightForDetail = it }
                     )
                 }
             }
-        }
-    }
 
-    // Central Quick Action Menu Sheet (§6)
-    if (showQuickActionSheet) {
-        QuickCaptureMenuDialog(
-            onDismiss = { showQuickActionSheet = false },
-            onSelectExpense = { showAddExpenseDialog = true },
-            onSelectThought = { showAddThoughtDialog = true },
-            onSelectActivity = { showAddActivityDialog = true },
-            onSelectDecision = { showAddDecisionDialog = true },
-            onSelectChapter = { showAddChapterDialog = true },
-            onSelectReport = { showReflectionReport = true },
-            onSelectVault = {
-                navController.navigate("auth") { launchSingleTop = true }
-            },
-            onSelectIntegrations = { showIntegrationsHub = true },
-            onSelectAgentChat = { showAgentChatDialog = true }
-        )
+            // Floating Navigation Dock: four domain lenses and one agent entry point
+            LumaNavigationDock(
+                currentLens = currentLens,
+                onLensSelect = { lens ->
+                    if (currentRoute != lens.route) {
+                        navController.navigate(lens.route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
+                },
+                onAgentClick = { showAgentChatDialog = true },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 112.dp)
+            )
+        }
     }
 
     // Add Expense Sheet
@@ -379,7 +250,8 @@ fun LumaApp(
         SourceConsentDialog(
             source = source,
             onDismiss = { selectedSourceForConsent = null },
-            onToggleConnection = { viewModel.toggleSource(it) }
+            onToggleConnection = { viewModel.toggleSource(it) },
+            onDeleteImported = { viewModel.deleteImportedSignals(source.sourceId) }
         )
     }
 
@@ -422,7 +294,7 @@ fun LumaApp(
                 selectedSourceForConsent = it
                 showIntegrationsHub = false
             },
-            onSyncAll = { viewModel.syncAllSources() },
+            onSyncAll = { onComplete -> viewModel.syncAllSources(onComplete) },
             onSyncSingle = { viewModel.syncSingleSource(it) },
             onScanDevice = { sourceId, callback -> viewModel.scanDeviceSource(sourceId, callback) },
             onIngestBankSms = { text, callback -> viewModel.ingestBankSms(text, callback) },
@@ -432,14 +304,7 @@ fun LumaApp(
         )
     }
 
-    // Riso Design System Spec & Dials Studio
-    if (showRisoDesignSpec) {
-        RisoDesignSpecDialog(
-            onDismissRequest = { showRisoDesignSpec = false }
-        )
-    }
-
-    // Single agent chat surface: conversation, personas, voice input and tools
+    // Single agent chat surface: conversation, voice input and tools
     if (showAgentChatDialog) {
         LumaAgentDialog(
             viewModel = viewModel,
@@ -455,6 +320,7 @@ fun LumaApp(
             onDismiss = { inspectedItem = null },
             onConsultAi = { prompt ->
                 inspectedItem = null
+                if (prompt.isNotBlank()) viewModel.sendChatMessage(prompt)
                 showAgentChatDialog = true
             }
         )

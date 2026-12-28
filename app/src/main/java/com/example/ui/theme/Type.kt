@@ -4,6 +4,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -13,19 +14,37 @@ import com.example.R
 // Replaces generic system sans-serif defaults with a distinguished pairing:
 // 1. Newsreader: Literary, contemporary editorial serif for headlines & synthesis
 // 2. Plus Jakarta Sans: Humanist Swiss grotesque for crisp UI chrome & controls
-// 3. JetBrains Mono: Tabular precision figures for ledger balances & calibration
+// 3. IBM Plex Mono: Tabular precision figures for ledger balances & calibration
+//    (JetBrains Mono lacks the rupee glyph; the serif and mono families end
+//    with a Plus Jakarta Sans fallback so symbols like → ↔ Δ always resolve.)
 // =========================================================================
 
 val EditorialSerifFontFamily = FontFamily(
-    Font(R.font.newsreader, FontWeight.Normal)
-)
-
-val EditorialSansFontFamily = FontFamily(
+    Font(R.font.newsreader, FontWeight.Normal),
+    Font(R.font.newsreader_medium, FontWeight.Medium),
+    Font(R.font.newsreader_semibold, FontWeight.SemiBold),
+    Font(R.font.newsreader_bold, FontWeight.Bold),
+    Font(R.font.newsreader_italic, FontWeight.Normal, FontStyle.Italic),
+    Font(R.font.newsreader_semibold_italic, FontWeight.SemiBold, FontStyle.Italic),
     Font(R.font.plus_jakarta_sans, FontWeight.Normal)
 )
 
+val EditorialSansFontFamily = FontFamily(
+    Font(R.font.plus_jakarta_sans, FontWeight.Normal),
+    Font(R.font.plus_jakarta_sans_medium, FontWeight.Medium),
+    Font(R.font.plus_jakarta_sans_semibold, FontWeight.SemiBold),
+    Font(R.font.plus_jakarta_sans_bold, FontWeight.Bold),
+    Font(R.font.plus_jakarta_sans_extrabold, FontWeight.ExtraBold)
+)
+
 val EditorialMonoFontFamily = FontFamily(
-    Font(R.font.jetbrains_mono, FontWeight.Normal)
+    Font(R.font.ibm_plex_mono, FontWeight.Normal),
+    Font(R.font.ibm_plex_mono_medium, FontWeight.Medium),
+    Font(R.font.ibm_plex_mono_semibold, FontWeight.SemiBold),
+    Font(R.font.ibm_plex_mono_bold, FontWeight.Bold),
+    Font(R.font.ibm_plex_mono_italic, FontWeight.Normal, FontStyle.Italic),
+    Font(R.font.ibm_plex_mono_semibold_italic, FontWeight.SemiBold, FontStyle.Italic),
+    Font(R.font.plus_jakarta_sans, FontWeight.Normal)
 )
 
 val Typography = Typography(

@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -296,7 +298,7 @@ fun EditorialLedgerRow(
                 }
             }
             Text(
-                text = "$sign₹${String.format(Locale("en", "IN"), "%.2f", amount)}",
+                text = "$sign${LumaFormatUtils.formatRupees(amount)}",
                 style = TextStyle(
                     fontFamily = EditorialMonoFontFamily,
                     fontSize = 17.sp,
@@ -426,7 +428,6 @@ fun EditorialPatternCallout(
     hypothesis: String,
     domain: String,
     modifier: Modifier = Modifier,
-    confidenceScore: Float = 0.90f,
     onExploreAction: (() -> Unit)? = null
 ) {
     val haptics = rememberLumaHaptics()
@@ -468,14 +469,6 @@ fun EditorialPatternCallout(
                     )
                 )
             }
-            Text(
-                text = "${(confidenceScore * 100).toInt()}% CONFIDENCE",
-                style = TextStyle(
-                    fontFamily = EditorialMonoFontFamily,
-                    fontSize = 10.sp,
-                    color = LumaTextMuted
-                )
-            )
         }
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -646,14 +639,11 @@ fun EditorialNaturalLanguageBar(
                         strokeWidth = 2.dp
                     )
                 } else {
-                    Text(
-                        text = "↵",
-                        style = TextStyle(
-                            fontFamily = EditorialMonoFontFamily,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (query.isNotBlank()) Color.White else LumaTextMuted
-                        )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardReturn,
+                        contentDescription = "Submit",
+                        modifier = Modifier.size(20.dp),
+                        tint = if (query.isNotBlank()) Color.White else LumaTextMuted
                     )
                 }
             }
@@ -707,180 +697,3 @@ fun EditorialNaturalLanguageBar(
     }
 }
 
-/**
- * Editorial Goal Progress Row with high-typography tabular metrics.
- */
-@Composable
-fun EditorialGoalProgressRow(
-    title: String,
-    currentAmount: Double,
-    targetAmount: Double,
-    category: String,
-    modifier: Modifier = Modifier,
-    onAddProgress: (() -> Unit)? = null
-) {
-    val haptics = rememberLumaHaptics()
-    val progress = if (targetAmount > 0.0) (currentAmount / targetAmount).toFloat().coerceIn(0f, 1f) else 0f
-    val percentInt = (progress * 100).toInt()
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 12.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = TextStyle(
-                        fontFamily = EditorialSerifFontFamily,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = LumaTextPrimary
-                    )
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "$category · ${LumaFormatUtils.formatRupees(currentAmount.toInt())} of ${LumaFormatUtils.formatRupees(targetAmount.toInt())}",
-                    style = TextStyle(
-                        fontFamily = EditorialMonoFontFamily,
-                        fontSize = 12.sp,
-                        color = LumaTextSecondary
-                    )
-                )
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "$percentInt%",
-                    style = TextStyle(
-                        fontFamily = EditorialMonoFontFamily,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (progress >= 1f) LumaMint else LumaAmber
-                    ),
-                    modifier = Modifier.padding(end = 12.dp)
-                )
-
-                if (onAddProgress != null) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(LumaSurfaceElevated)
-                            .border(1.dp, LumaBorderSubtle, CircleShape)
-                            .clickable(
-                                role = Role.Button,
-                                onClick = {
-                                    haptics.toggle()
-                                    onAddProgress()
-                                }
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "+",
-                            style = TextStyle(
-                                fontFamily = EditorialMonoFontFamily,
-                                fontSize = 16.sp,
-                                color = LumaTextPrimary
-                            )
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-        LinearProgressIndicator(
-            progress = { if (progress.isNaN()) 0f else progress.coerceIn(0f, 1f) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(4.dp)
-                .clip(RoundedCornerShape(2.dp)),
-            color = if (progress >= 1f) LumaMint else LumaAmber,
-            trackColor = LumaBorderSubtle
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-        EditorialHairline(color = LumaBorderSubtle.copy(alpha = 0.6f))
-    }
-}
-
-/**
- * Editorial Tactile Toggle with subtle click haptic feedback.
- */
-@Composable
-fun EditorialToggle(
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    label: String,
-    modifier: Modifier = Modifier,
-    description: String? = null
-) {
-    val haptics = rememberLumaHaptics()
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(
-                role = Role.Switch,
-                onClick = {
-                    haptics.toggle()
-                    onCheckedChange(!checked)
-                }
-            )
-            .padding(vertical = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = label,
-                style = TextStyle(
-                    fontFamily = EditorialSansFontFamily,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = LumaTextPrimary
-                )
-            )
-            if (description != null) {
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = description,
-                    style = TextStyle(
-                        fontFamily = EditorialSansFontFamily,
-                        fontSize = 12.sp,
-                        color = LumaTextMuted,
-                        lineHeight = 17.sp
-                    )
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.width(16.dp))
-
-        // Tactile Minimalist Switch
-        Box(
-            modifier = Modifier
-                .width(44.dp)
-                .height(24.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(if (checked) LumaCyan else LumaDeepNavy)
-                .border(1.dp, if (checked) LumaCyan else LumaBorderGlowing, RoundedCornerShape(12.dp))
-                .padding(2.dp),
-            contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(20.dp)
-                    .clip(CircleShape)
-                    .background(Color.White)
-            )
-        }
-    }
-}

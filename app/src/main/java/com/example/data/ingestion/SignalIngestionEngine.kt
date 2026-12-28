@@ -4,7 +4,6 @@ import com.example.data.model.DecisionEntity
 import com.example.data.model.ExpenseEntity
 import com.example.data.model.ThoughtEntity
 import com.example.data.model.TimeActivityEntity
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import java.util.regex.Pattern
@@ -35,11 +34,86 @@ object SignalIngestionEngine {
     // 1. BANK SMS & TRANSACTION PARSER
     // =========================================================================
 
+    // Amount grammar: lakh grouping (1,00,000 / 2,50,000.00) is tried before
+    // Western grouping (1,000 / 95,000.00); commas are always stripped before
+    // the value is converted, so both systems land on the full number.
+    private const val AMOUNT_NUMBER =
+        "(?:[0-9]{1,2}(?:,[0-9]{2})*,[0-9]{3}|[0-9]{1,3}(?:,[0-9]{3})*|[0-9]+)(?:\\.[0-9]{1,2})?"
+
+    private const val CURRENCY =
+        "(?:rs\\.?|inr|₹|usd|\\$|eur|€|gbp|£|aed|sgd|cad|aud)"
+
+    // Past/completed money-movement verbs. "will be debited" / "to be debited"
+    // style future-tense phrases are explicitly not completed transactions.
+    private const val COMPLETED_VERB =
+        "(?:debited|credited|paid|spent|charged|transferred|sent|withdrawn|deducted|deposited|reversed|refunded|received)"
+
+    private val COMPLETED_TRANSACTION_REGEX = Regex(
+        "(?<!will be )(?<!to be )(?<!would be )(?<!can be )(?<!may be )(?<!shall be )" +
+            "\\b$COMPLETED_VERB\\b",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Completed transaction phrase WITH an amount, in either order. Used to let
+    // genuine transactions through the promo filter ("…Avl Bal… is debited by
+    // Rs 500.00" is real even though it mentions balances).
+    private val COMPLETED_THEN_AMOUNT_REGEX = Regex(
+        "\\b$COMPLETED_VERB\\b(?:\\s+\\S+){0,6}?\\s+$CURRENCY\\s*$AMOUNT_NUMBER",
+        RegexOption.IGNORE_CASE
+    )
+    private val AMOUNT_THEN_COMPLETED_REGEX = Regex(
+        "$CURRENCY\\s*$AMOUNT_NUMBER(?:\\s+\\S+){0,6}?\\s+\\b$COMPLETED_VERB\\b",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Balance windows (Avl Bal / Avl Limit / Available Balance / Bal: / Balance: / Lim:)
+    // are masked out before any amount extraction so a balance figure can never
+    // be booked as spend.
+    private val BALANCE_WINDOW_REGEX = Regex(
+        "(?:avl\\s*(?:bal(?:ance)?|limit)" +
+            "|available\\s+(?:bal(?:ance)?|limit)" +
+            "|(?:bal(?:ance)?|lim(?:it)?)\\s*(?::|is|of))" +
+            "\\s*:?\\s*(?:$CURRENCY)?\\s*[0-9][0-9,]*(?:\\.[0-9]{1,2})?",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Promo/marketing vocabulary. A message carrying any of this must also
+    // contain an unambiguous completed-transaction phrase with an amount.
+    private val PROMO_REGEXES = listOf(
+        Regex("\\bcashback\\b", RegexOption.IGNORE_CASE),
+        Regex("\\boffers?\\b", RegexOption.IGNORE_CASE),
+        Regex("\\buse\\s+code\\b", RegexOption.IGNORE_CASE),
+        Regex("\\bon\\s+your\\s+next\\b", RegexOption.IGNORE_CASE),
+        Regex("\\bdiscounts?\\b", RegexOption.IGNORE_CASE),
+        Regex("\\bsave\\s*(?:₹|rs\\.?|inr)\\s*[0-9]", RegexOption.IGNORE_CASE),
+        Regex("\\bemi\\b", RegexOption.IGNORE_CASE),
+        Regex("\\bno[-\\s]?cost\\b", RegexOption.IGNORE_CASE),
+        Regex("\\bconvert\\s+your\\b", RegexOption.IGNORE_CASE),
+        Regex("\\bavl\\s+(?:bal(?:ance)?|limit)\\b", RegexOption.IGNORE_CASE),
+        Regex("\\bavailable\\s+(?:balance|limit)\\b", RegexOption.IGNORE_CASE)
+    )
+
+    // OTP codes are 4–8 standalone digits; context phrases flag OTP/authorization alerts.
+    private val OTP_CODE_REGEX = Regex("\\b[0-9]{4,8}\\b")
+    private val OTP_CONTEXT_PHRASES = listOf(
+        "is your otp", "otp is", "one time password", "verification code",
+        "secret code", "use this code", "do not share", "never share",
+        "valid for ", "valid till ", "to approve request", "mandate request"
+    )
+
     /**
      * Parses unstructured bank/UPI/Card SMS strings into structured ExpenseEntity.
-     * Rejects non-transactional messages (OTPs, promotional spam, loan offers).
+     *
+     * Amount selection is anchored to the transaction verb first (never simply
+     * the first currency-prefixed number), balance windows are excluded, and
+     * OTP-only / promo-shaped messages are rejected. A date found in the body
+     * wins over [fallbackTimestamp]; when the body carries no date the fallback
+     * (the SMS timestamp or the paste time, supplied by the caller) is used.
      */
-    fun parseBankSms(smsText: String): ParseResult<ExpenseEntity> {
+    fun parseBankSms(
+        smsText: String,
+        fallbackTimestamp: Long = System.currentTimeMillis()
+    ): ParseResult<ExpenseEntity> {
         val cleanText = smsText.trim()
         if (cleanText.isEmpty()) {
             return ParseResult(false, null, "Message is empty.")
@@ -47,12 +121,33 @@ object SignalIngestionEngine {
 
         val lower = cleanText.lowercase(Locale.ROOT)
 
-        // 1. Strict Non-Transaction & OTP Rejection Filter
-        if (isOtpOrNonTransaction(lower)) {
-            return ParseResult(false, null, "Ignored: OTP / Non-transaction authorization message.")
+        // Mask balance figures out before anything looks at numbers.
+        val maskedText = BALANCE_WINDOW_REGEX.replace(cleanText, " ")
+
+        // Extract the amount up front: the OTP guard needs to know whether a
+        // verb-anchored transaction amount exists.
+        val extractedAmount = extractAmount(maskedText)
+
+        // 1. Reject only OTP/authorization alerts that carry no verb-anchored
+        //    transaction amount. "Rs 500 debited. OTP 123456 is your OTP…" is a
+        //    real transaction; "OTP 123456 is your OTP for login" is not.
+        if (isOtpOnlyAlert(lower, hasVerbAnchoredAmount = extractedAmount?.second == true)) {
+            return ParseResult(false, null, "Ignored: OTP or authorization-only message.")
         }
 
-        // 2. Detect Debit / Outflow vs Credit / Inflow
+        // 2. Require a completed-transaction signal (debited/credited/paid/…)
+        //    before this can become a ledger row at all.
+        if (!COMPLETED_TRANSACTION_REGEX.containsMatchIn(cleanText)) {
+            return ParseResult(false, null, "Ignored: No completed financial transaction found.")
+        }
+
+        // 3. Promo-shaped vocabulary (cashback, offers, EMI, avl bal, …) is
+        //    rejected unless a completed transaction with an amount is present.
+        if (isPromoShaped(lower) && !hasCompletedTransactionWithAmount(maskedText)) {
+            return ParseResult(false, null, "Ignored: Promotional offer, not a completed transaction.")
+        }
+
+        // 4. Detect Debit / Outflow vs Credit / Inflow
         val isCredit = isCreditTransaction(lower)
         val isDebit = isDebitTransaction(lower)
 
@@ -63,28 +158,28 @@ object SignalIngestionEngine {
 
         val isIncome = isCredit && !isDebit
 
-        // 3. Extract Amount with Multi-Currency Support
-        val extractedAmount = extractAmount(cleanText)
-        if (extractedAmount == null || extractedAmount <= 0.0) {
+        // 5. Validate the extracted amount (already verb-anchored where possible).
+        if (extractedAmount == null || extractedAmount.first <= 0.0) {
             return ParseResult(false, null, "Could not extract a valid financial transaction amount from text.")
         }
+        val amountValue = extractedAmount.first
 
-        // 4. Extract Account / Card Identifier
+        // 6. Extract Account / Card identifier
         val accountMask = extractAccountOrCard(cleanText)
 
-        // 5. Extract Merchant / Recipient
+        // 7. Extract Merchant / Recipient
         val merchant = extractMerchant(cleanText)
 
-        // 6. Extract Embedded Date (if specified in message)
-        val parsedTimestamp = extractDateFromText(cleanText) ?: System.currentTimeMillis()
+        // 8. Extract Embedded Date (body date wins over the caller's fallback)
+        val parsedTimestamp = extractDateFromText(cleanText, fallbackTimestamp) ?: fallbackTimestamp
 
-        // 7. Determine Category from Merchant & Contextual Keywords
+        // 9. Determine Category from Merchant & Contextual Keywords
         val category = categorizeMerchant(merchant, cleanText, isIncome)
 
-        // 8. Determine Payment Source
+        // 10. Determine Payment Source
         val source = detectPaymentSource(cleanText, lower)
 
-        // 9. Build Descriptive Context Note
+        // 11. Build Descriptive Context Note
         val note = buildString {
             if (isIncome) {
                 append("Inflow: $merchant")
@@ -97,7 +192,7 @@ object SignalIngestionEngine {
         }
 
         val expense = ExpenseEntity(
-            amount = extractedAmount,
+            amount = amountValue,
             category = category,
             contextNote = note,
             timestamp = parsedTimestamp,
@@ -106,10 +201,10 @@ object SignalIngestionEngine {
             location = merchant
         )
 
-        val formattedAmount = if (extractedAmount % 1.0 == 0.0) {
-            extractedAmount.toLong().toString()
+        val formattedAmount = if (amountValue % 1.0 == 0.0) {
+            amountValue.toLong().toString()
         } else {
-            String.format(Locale.ROOT, "%.2f", extractedAmount)
+            String.format(Locale.ROOT, "%.2f", amountValue)
         }
 
         return ParseResult(
@@ -119,38 +214,21 @@ object SignalIngestionEngine {
         )
     }
 
-    private fun isOtpOrNonTransaction(lower: String): Boolean {
-        // OTP codes and authorization checks
-        if (lower.contains("is your otp") ||
-            lower.contains("otp is") ||
-            lower.contains("one time password") ||
-            lower.contains("verification code") ||
-            lower.contains("secret code") ||
-            lower.contains("use this code") ||
-            lower.contains("do not share") ||
-            lower.contains("never share") ||
-            lower.contains("valid for ") ||
-            lower.contains("valid till ") ||
-            lower.contains("to approve request") ||
-            lower.contains("mandate request")
-        ) {
-            // Only consider it an OTP if it doesn't explicitly confirm a completed debit
-            if (!lower.contains("has been debited") && !lower.contains("successfully debited") && !lower.contains("paid successfully")) {
-                return true
-            }
-        }
-
-        // Promotional / marketing spam without transaction execution
-        if ((lower.contains("loan") || lower.contains("credit card offer") || lower.contains("pre-approved") ||
-                lower.contains("congratulations") || lower.contains("apply now") || lower.contains("claim now") ||
-                lower.contains("get extra") || lower.contains("special offer") || lower.contains("win up to")) &&
-            !lower.contains("debited") && !lower.contains("credited") && !lower.contains("paid")
-        ) {
-            return true
-        }
-
-        return false
+    /**
+     * True only for OTP/authorization alerts: an OTP-looking code plus OTP/share
+     * context, with no verb-anchored transaction amount anywhere in the message.
+     */
+    private fun isOtpOnlyAlert(lower: String, hasVerbAnchoredAmount: Boolean): Boolean {
+        if (hasVerbAnchoredAmount) return false
+        if (!OTP_CODE_REGEX.containsMatchIn(lower)) return false
+        return OTP_CONTEXT_PHRASES.any { lower.contains(it) }
     }
+
+    private fun isPromoShaped(lower: String): Boolean = PROMO_REGEXES.any { it.containsMatchIn(lower) }
+
+    private fun hasCompletedTransactionWithAmount(maskedText: String): Boolean =
+        COMPLETED_THEN_AMOUNT_REGEX.containsMatchIn(maskedText) ||
+            AMOUNT_THEN_COMPLETED_REGEX.containsMatchIn(maskedText)
 
     private fun isCreditTransaction(lower: String): Boolean {
         return lower.contains("credited") ||
@@ -160,12 +238,18 @@ object SignalIngestionEngine {
                 lower.contains("cashback") ||
                 lower.contains("deposited") ||
                 lower.contains("reversal") ||
+                lower.contains("reversed") ||
                 lower.contains("credit of") ||
                 lower.contains("transferred from") ||
                 lower.contains("dividend")
     }
 
     private fun isDebitTransaction(lower: String): Boolean {
+        val transfersFrom = lower.contains("transferred from")
+        val transfersTo = lower.contains("transferred to")
+        // A bare "transferred" with no direction reads as money out.
+        val bareTransferred = !transfersFrom && !transfersTo &&
+            Regex("\\btransferred\\b", RegexOption.IGNORE_CASE).containsMatchIn(lower)
         return lower.contains("debited") ||
                 lower.contains("paid") ||
                 lower.contains("spent") ||
@@ -177,28 +261,46 @@ object SignalIngestionEngine {
                 lower.contains("autopay") ||
                 lower.contains("payment of") ||
                 lower.contains("debit of") ||
-                lower.contains("transferred to") ||
+                transfersTo ||
+                bareTransferred ||
                 lower.contains("vpa") ||
                 lower.contains("txn of") ||
                 lower.contains("transaction of") ||
                 lower.contains("ordered")
     }
 
-    private fun extractAmount(text: String): Double? {
-        val patterns = listOf(
-            Pattern.compile("(?:rs\\.?|inr|₹|usd|\\$|eur|€|gbp|£|aed|sgd|cad|aud)\\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\\.[0-9]{1,2})?|[0-9]+(?:\\.[0-9]{1,2})?)", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("(?:debited|credited|paid|spent|charged|sent|withdrawn|refund of|cashback of)\\s+(?:for|with|by|of)?\\s*(?:rs\\.?|inr|₹|usd|\\$|eur|€|gbp|£)?\\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\\.[0-9]{1,2})?|[0-9]+(?:\\.[0-9]{1,2})?)", Pattern.CASE_INSENSITIVE),
-            Pattern.compile("([0-9]{1,3}(?:,[0-9]{3})*(?:\\.[0-9]{1,2})?|[0-9]+(?:\\.[0-9]{1,2})?)\\s*(?:inr|rs\\.?|usd|eur|gbp|sgd)", Pattern.CASE_INSENSITIVE)
+    /**
+     * Extracts the transaction amount from balance-masked text.
+     * Order: verb-anchored ("debited by Rs 500"), then amount-then-verb
+     * ("Rs 1,00,000 debited"), then any currency-prefixed number. The second
+     * component of the returned pair flags verb-anchored extractions.
+     */
+    private fun extractAmount(text: String): Pair<Double, Boolean>? {
+        val verbThenAmount = Regex(
+            "\\b(?:$COMPLETED_VERB|refund\\s+of|payment\\s+of|debit\\s+of|txn\\s+of|transaction\\s+of)" +
+                "\\s+(?:by|with|of|as|for|towards)?\\s*(?:$CURRENCY\\s*)?($AMOUNT_NUMBER)",
+            RegexOption.IGNORE_CASE
+        )
+        val amountThenVerb = Regex(
+            "(?:$CURRENCY\\s*)?($AMOUNT_NUMBER)" +
+                "(?:\\s+(?:is|was|has\\s+been|been|successfully|just))*\\s+\\b$COMPLETED_VERB\\b",
+            RegexOption.IGNORE_CASE
+        )
+        val currencyPrefixed = Regex(
+            "(?:$CURRENCY)\\s*($AMOUNT_NUMBER)",
+            RegexOption.IGNORE_CASE
         )
 
-        for (pat in patterns) {
-            val m = pat.matcher(text)
-            if (m.find()) {
-                val group = m.group(1)?.replace(",", "")?.trim()
-                val parsed = group?.toDoubleOrNull()
-                if (parsed != null && parsed > 0.0 && parsed < 100_000_000.0) {
-                    return parsed
-                }
+        for ((regex, anchored) in listOf(
+            verbThenAmount to true,
+            amountThenVerb to true,
+            currencyPrefixed to false
+        )) {
+            val match = regex.find(text) ?: continue
+            val group = match.groups[1]?.value?.replace(",", "")?.trim() ?: continue
+            val parsed = group.toDoubleOrNull()
+            if (parsed != null && parsed > 0.0 && parsed < 100_000_000.0) {
+                return parsed to anchored
             }
         }
         return null
@@ -317,39 +419,81 @@ object SignalIngestionEngine {
         )
     }
 
-    private fun extractDateFromText(text: String): Long? {
-        val formats = listOf(
-            SimpleDateFormat("dd-MMM-yy", Locale.US),
-            SimpleDateFormat("dd-MMM-yyyy", Locale.US),
-            SimpleDateFormat("dd/MM/yyyy", Locale.US),
-            SimpleDateFormat("dd/MM/yy", Locale.US),
-            SimpleDateFormat("yyyy-MM-dd", Locale.US),
-            SimpleDateFormat("MMM dd, yyyy", Locale.US)
-        )
+    private val MONTHS = mapOf(
+        "jan" to 0, "feb" to 1, "mar" to 2, "apr" to 3, "may" to 4, "jun" to 5,
+        "jul" to 6, "aug" to 7, "sep" to 8, "oct" to 9, "nov" to 10, "dec" to 11
+    )
 
-        val dateRegex = Pattern.compile(
-            "([0-9]{1,2}[-/][A-Za-z]{3,}[-/][0-9]{2,4}|[0-9]{1,2}/[0-9]{1,2}/[0-9]{2,4}|[0-9]{4}-[0-9]{2}-[0-9]{2}|[A-Za-z]{3,}\\s+[0-9]{1,2},\\s+[0-9]{4})",
-            Pattern.CASE_INSENSITIVE
-        )
-        val m = dateRegex.matcher(text)
-        if (m.find()) {
-            val dateStr = m.group(1)?.trim() ?: ""
-            for (fmt in formats) {
-                try {
-                    val parsed = fmt.parse(dateStr)
-                    if (parsed != null) {
-                        val cal = Calendar.getInstance()
-                        cal.time = parsed
-                        if (cal.get(Calendar.YEAR) < 2000) {
-                            cal.add(Calendar.YEAR, 100)
-                        }
-                        return cal.timeInMillis
-                    }
-                } catch (_: Exception) {}
-            }
+    private val DATE_REGEX = Regex(
+        "[0-9]{1,2}[-/][A-Za-z]{3,}[-/][0-9]{2,4}|" +
+            "[0-9]{1,2}[-/][0-9]{1,2}[-/][0-9]{2,4}|" +
+            "[0-9]{4}-[0-9]{2}-[0-9]{2}|" +
+            "[A-Za-z]{3,}\\s+[0-9]{1,2},\\s*[0-9]{4}",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * Parses the first date embedded in the message body. Supports
+     * dd-MM-yy / dd-MM-yyyy / dd/MM/yy / dd/MM/yyyy, dd-MMM-yy(yyyy),
+     * yyyy-MM-dd and "MMM dd, yyyy". Two-digit years pivot 00–69 → 2000s and
+     * 70–99 → 1900s. The returned timestamp keeps [fallbackTimestamp]'s
+     * time-of-day (the date fields are replaced on a calendar seeded from the
+     * fallback epoch), so the timezone comes from the given epoch millis.
+     * Returns null when the body carries no usable date.
+     */
+    private fun extractDateFromText(text: String, fallbackTimestamp: Long): Long? {
+        for (match in DATE_REGEX.findAll(text)) {
+            val dateStr = match.value.trim()
+            val parts = parseDateParts(dateStr) ?: continue
+            val (year, month, day) = parts
+            if (month !in 0..11 || day !in 1..31 || year !in 1970..2100) continue
+
+            val cal = Calendar.getInstance()
+            cal.timeInMillis = fallbackTimestamp
+            cal.set(Calendar.YEAR, year)
+            cal.set(Calendar.MONTH, month)
+            cal.set(Calendar.DAY_OF_MONTH, day)
+            return cal.timeInMillis
         }
         return null
     }
+
+    /** Splits a matched date string into (year, month 0-11, day), or null. */
+    private fun parseDateParts(dateStr: String): Triple<Int, Int, Int>? {
+        // ISO: yyyy-MM-dd
+        Regex("^(\\d{4})-(\\d{1,2})-(\\d{1,2})$").find(dateStr)?.let { m ->
+            val year = m.groupValues[1].toIntOrNull() ?: return null
+            val month = (m.groupValues[2].toIntOrNull() ?: return null) - 1
+            val day = m.groupValues[3].toIntOrNull() ?: return null
+            return Triple(year, month, day)
+        }
+        // dd[-/]MM[-/]yy(yy)
+        Regex("^(\\d{1,2})[-/](\\d{1,2})[-/](\\d{2}|\\d{4})$").find(dateStr)?.let { m ->
+            val day = m.groupValues[1].toIntOrNull() ?: return null
+            val month = (m.groupValues[2].toIntOrNull() ?: return null) - 1
+            val year = pivotTwoDigitYear(m.groupValues[3].toIntOrNull() ?: return null)
+            return Triple(year, month, day)
+        }
+        // dd[-/]MMM[-/]yy(yy)
+        Regex("^(\\d{1,2})[-/]([A-Za-z]{3,})[-/](\\d{2}|\\d{4})$").find(dateStr)?.let { m ->
+            val day = m.groupValues[1].toIntOrNull() ?: return null
+            val month = MONTHS[m.groupValues[2].take(3).lowercase(Locale.ROOT)] ?: return null
+            val year = pivotTwoDigitYear(m.groupValues[3].toIntOrNull() ?: return null)
+            return Triple(year, month, day)
+        }
+        // "MMM dd, yyyy"
+        Regex("^([A-Za-z]{3,})\\s+(\\d{1,2}),\\s*(\\d{4})$").find(dateStr)?.let { m ->
+            val month = MONTHS[m.groupValues[1].take(3).lowercase(Locale.ROOT)] ?: return null
+            val day = m.groupValues[2].toIntOrNull() ?: return null
+            val year = m.groupValues[3].toIntOrNull() ?: return null
+            return Triple(year, month, day)
+        }
+        return null
+    }
+
+    /** Two-digit-year pivot: 00–69 → 2000s, 70–99 → 1900s. */
+    private fun pivotTwoDigitYear(year: Int): Int =
+        if (year in 0..69) 2000 + year else 1900 + year
 
     private fun detectPaymentSource(cleanText: String, lower: String): String {
         return when {
@@ -367,67 +511,122 @@ object SignalIngestionEngine {
         }
     }
 
+    // =========================================================================
+    // MERCHANT CATEGORY CLASSIFICATION (word-boundary matched)
+    // =========================================================================
+
+    /**
+     * Short stems that collide inside unrelated words — steam (t**ea**m → Food),
+     * pa**rent**al, pub**lic**, a**market**place, — are only matched against the
+     * merchant token, never scanned through the whole message body, and always
+     * with word boundaries.
+     */
+    private val AMBIGUOUS_STEMS = setOf("tea", "rent", "gas", "lic", "market", "game", "cab")
+
+    private class CategoryBranch(val category: String, val keywords: List<String>)
+
+    private val CATEGORY_BRANCHES = listOf(
+        CategoryBranch(
+            "Food",
+            listOf(
+                "swiggy", "zomato", "starbucks", "coffee", "cafe", "bistro",
+                "sweetgreen", "food", "restaurant", "dining", "grocery", "market",
+                "blinkit", "zepto", "instamart", "bigbasket", "mcdonald", "kfc",
+                "subway", "domino", "whole foods", "trader joe", "deli", "bakery",
+                "kitchen", "snack", "tea"
+            )
+        ),
+        CategoryBranch(
+            "Travel",
+            listOf(
+                "uber", "ola", "rapido", "metro", "lyft", "transit", "transport",
+                "fuel", "petrol", "diesel", "shell", "hpcl", "iocl", "flight",
+                "airline", "cab", "train", "irctc", "makemytrip", "fastag",
+                "toll", "parking", "tfl", "travel"
+            )
+        ),
+        CategoryBranch(
+            "Shopping",
+            listOf(
+                "amazon", "flipkart", "myntra", "store", "shop", "apple",
+                "zara", "nike", "ikea", "uniqlo", "h&m", "decathlon", "adidas",
+                "clothing", "hardware", "supplies", "target", "electronics"
+            )
+        ),
+        CategoryBranch(
+            "Health",
+            listOf(
+                "gym", "fitness", "cult.fit", "pharmacy", "apollo", "medplus",
+                "1mg", "pharmeasy", "clinic", "doctor", "hospital", "climbing",
+                "health", "dental", "medical"
+            )
+        ),
+        CategoryBranch(
+            "Learning",
+            listOf(
+                "book", "course", "coursera", "udemy", "workshop", "seminar",
+                "kindle", "audible", "learning", "education", "tuition", "substack"
+            )
+        ),
+        CategoryBranch(
+            "Entertainment",
+            listOf(
+                "netflix", "spotify", "youtube", "hotstar", "prime video",
+                "steam", "cinema", "movie", "ticket", "bookmyshow", "pvr",
+                "inox", "game", "playstation", "entertainment"
+            )
+        ),
+        CategoryBranch(
+            "Utilities",
+            listOf(
+                "electricity", "water", "wifi", "broadband", "airtel", "jio",
+                "bescom", "gas", "utility", "recharge", "maintenance", "rent"
+            )
+        ),
+        CategoryBranch(
+            "Investment",
+            listOf(
+                "zerodha", "groww", "kuvera", "indmoney", "sip", "mutual fund",
+                "investment", "deposit", "insurance", "lic", "stock"
+            )
+        )
+    )
+
+    private class CategoryMatcher(val category: String, val patterns: List<Pair<String, Regex>>)
+
+    /** Precompiled keyword table: word-boundary regex per keyword, once. */
+    private val CATEGORY_MATCHERS: List<CategoryMatcher> = CATEGORY_BRANCHES.map { branch ->
+        CategoryMatcher(
+            branch.category,
+            branch.keywords.map { keyword ->
+                keyword to Regex("\\b${Regex.escape(keyword)}\\b", RegexOption.IGNORE_CASE)
+            }
+        )
+    }
+
+    /**
+     * Classifies from the merchant token first; only when the merchant token
+     * yields nothing do we fall back to scanning the full message body — and
+     * the body scan never uses the ambiguous stems.
+     */
     private fun categorizeMerchant(merchant: String, fullText: String, isIncome: Boolean): String {
         if (isIncome) return "Income"
 
-        val combined = "$merchant $fullText".lowercase(Locale.ROOT)
+        val merchantToken = merchant.lowercase(Locale.ROOT)
+        categorizeFrom(merchantToken, allowAmbiguous = true)?.let { return it }
 
-        return when {
-            combined.contains("swiggy") || combined.contains("zomato") || combined.contains("starbucks") ||
-            combined.contains("coffee") || combined.contains("cafe") || combined.contains("bistro") ||
-            combined.contains("sweetgreen") || combined.contains("food") || combined.contains("restaurant") ||
-            combined.contains("dining") || combined.contains("grocery") || combined.contains("market") ||
-            combined.contains("blinkit") || combined.contains("zepto") || combined.contains("instamart") ||
-            combined.contains("bigbasket") || combined.contains("mcdonald") || combined.contains("kfc") ||
-            combined.contains("subway") || combined.contains("domino") || combined.contains("whole foods") ||
-            combined.contains("trader joe") || combined.contains("deli") || combined.contains("bakery") ||
-            combined.contains("kitchen") || combined.contains("snack") || combined.contains("tea") -> "Food"
+        val body = fullText.lowercase(Locale.ROOT)
+        return categorizeFrom(body, allowAmbiguous = false) ?: "Other"
+    }
 
-            combined.contains("uber") || combined.contains("ola") || combined.contains("rapido") ||
-            combined.contains("metro") || combined.contains("lyft") || combined.contains("transit") ||
-            combined.contains("fuel") || combined.contains("petrol") || combined.contains("diesel") ||
-            combined.contains("shell") || combined.contains("hpcl") || combined.contains("iocl") ||
-            combined.contains("flight") || combined.contains("airline") || combined.contains("cab") ||
-            combined.contains("train") || combined.contains("irctc") || combined.contains("makemytrip") ||
-            combined.contains("fastag") || combined.contains("toll") || combined.contains("parking") ||
-            combined.contains("tfl") || combined.contains("travel") -> "Travel"
-
-            combined.contains("amazon") || combined.contains("flipkart") || combined.contains("myntra") ||
-            combined.contains("store") || combined.contains("shop") || combined.contains("apple") ||
-            combined.contains("zara") || combined.contains("nike") || combined.contains("ikea") ||
-            combined.contains("uniqlo") || combined.contains("h&m") || combined.contains("decathlon") ||
-            combined.contains("adidas") || combined.contains("clothing") || combined.contains("hardware") ||
-            combined.contains("supplies") || combined.contains("target") || combined.contains("electronics") -> "Shopping"
-
-            combined.contains("gym") || combined.contains("fitness") || combined.contains("cult.fit") ||
-            combined.contains("pharmacy") || combined.contains("apollo") || combined.contains("medplus") ||
-            combined.contains("1mg") || combined.contains("pharmeasy") || combined.contains("clinic") ||
-            combined.contains("doctor") || combined.contains("hospital") || combined.contains("climbing") ||
-            combined.contains("health") || combined.contains("dental") || combined.contains("medical") -> "Health"
-
-            combined.contains("book") || combined.contains("course") || combined.contains("coursera") ||
-            combined.contains("udemy") || combined.contains("workshop") || combined.contains("seminar") ||
-            combined.contains("kindle") || combined.contains("audible") || combined.contains("learning") ||
-            combined.contains("education") || combined.contains("tuition") || combined.contains("substack") -> "Learning"
-
-            combined.contains("netflix") || combined.contains("spotify") || combined.contains("youtube") ||
-            combined.contains("hotstar") || combined.contains("prime video") || combined.contains("steam") ||
-            combined.contains("cinema") || combined.contains("movie") || combined.contains("ticket") ||
-            combined.contains("bookmyshow") || combined.contains("pvr") || combined.contains("inox") ||
-            combined.contains("game") || combined.contains("playstation") || combined.contains("entertainment") -> "Entertainment"
-
-            combined.contains("electricity") || combined.contains("water") || combined.contains("wifi") ||
-            combined.contains("broadband") || combined.contains("airtel") || combined.contains("jio") ||
-            combined.contains("bescom") || combined.contains("gas") || combined.contains("utility") ||
-            combined.contains("recharge") || combined.contains("maintenance") || combined.contains("rent") -> "Utilities"
-
-            combined.contains("zerodha") || combined.contains("groww") || combined.contains("kuvera") ||
-            combined.contains("indmoney") || combined.contains("sip") || combined.contains("mutual fund") ||
-            combined.contains("investment") || combined.contains("deposit") || combined.contains("insurance") ||
-            combined.contains("lic") || combined.contains("stock") -> "Investment"
-
-            else -> "Other"
+    private fun categorizeFrom(text: String, allowAmbiguous: Boolean): String? {
+        for (branch in CATEGORY_MATCHERS) {
+            for ((keyword, regex) in branch.patterns) {
+                if (!allowAmbiguous && keyword in AMBIGUOUS_STEMS) continue
+                if (regex.containsMatchIn(text)) return branch.category
+            }
         }
+        return null
     }
 
     // =========================================================================
@@ -546,7 +745,7 @@ object SignalIngestionEngine {
 
         val thoughtType = when {
             tags.any { it.equals("Idea", ignoreCase = true) } || lower.contains("#idea") || lower.contains("idea") -> "Idea"
-            tags.any { it.equals("Strategy", ignoreCase = true) } || lower.contains("strategy") || lower.contains("roadmap") || lower.contains("goal") -> "Strategy"
+            tags.any { it.equals("Strategy", ignoreCase = true) } || lower.contains("#strategy") || lower.contains("strategy") || lower.contains("roadmap") || lower.contains("goal") -> "Strategy"
             lower.contains("reflection") || lower.contains("journal") -> "Journal"
             lower.contains("decision") || lower.contains("chose") || lower.contains("decided") -> "Decision"
             else -> "Thought"

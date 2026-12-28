@@ -30,7 +30,9 @@ import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
@@ -101,7 +103,7 @@ fun IntegrationsHubDialog(
     onDismiss: () -> Unit,
     onToggleSource: (ConnectedSourceEntity) -> Unit,
     onOpenConsentDetail: (ConnectedSourceEntity) -> Unit,
-    onSyncAll: () -> Unit,
+    onSyncAll: (onComplete: (syncedCount: Int, skippedCount: Int) -> Unit) -> Unit,
     onSyncSingle: (String) -> Unit,
     onScanDevice: (String, (Int, String) -> Unit) -> Unit,
     onIngestBankSms: (String, (Boolean, String) -> Unit) -> Unit,
@@ -129,11 +131,14 @@ fun IntegrationsHubDialog(
     var calPlatform by remember { mutableStateOf("Google Calendar") }
 
     var lastActionResult by remember { mutableStateOf<String?>(null) }
+    // true = ingested, false = failed, null = informational device-scan notice.
+    var lastActionWasSuccess by remember { mutableStateOf<Boolean?>(null) }
     var deviceScanNotices by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
 
     val handleScanResult: (String, Int, String) -> Unit = { sourceId, imported, message ->
         deviceScanNotices = deviceScanNotices + (sourceId to message)
         lastActionResult = message
+        lastActionWasSuccess = null
         Toast.makeText(
             context,
             if (imported > 0) "$imported imported from device" else message,
@@ -280,9 +285,20 @@ fun IntegrationsHubDialog(
                             .border(1.dp, LumaBorderGlowing, RoundedCornerShape(10.dp))
                             .clickable(enabled = !isSyncingAll) {
                                 isSyncingAll = true
-                                onSyncAll()
-                                isSyncingAll = false
-                                Toast.makeText(context, "All active conduits synced locally", Toast.LENGTH_SHORT).show()
+                                onSyncAll { syncedCount, skippedCount ->
+                                    isSyncingAll = false
+                                    val message = when {
+                                        syncedCount > 0 && skippedCount > 0 ->
+                                            "Synced $syncedCount source${if (syncedCount == 1) "" else "s"} · skipped $skippedCount needing permissions"
+                                        syncedCount > 0 ->
+                                            "Synced $syncedCount source${if (syncedCount == 1) "" else "s"}"
+                                        skippedCount > 0 ->
+                                            "Skipped $skippedCount source${if (skippedCount == 1) "" else "s"} needing permissions"
+                                        else ->
+                                            "Nothing to sync — no connected conduits."
+                                    }
+                                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                }
                             }
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                             .testTag("sync_all_sources_button")
@@ -434,6 +450,7 @@ fun IntegrationsHubDialog(
                         onIngest = {
                             onIngestBankSms(smsInputText) { success, msg ->
                                 lastActionResult = msg
+                                lastActionWasSuccess = success
                                 if (success) {
                                     Toast.makeText(context, "Expense parsed and logged!", Toast.LENGTH_SHORT).show()
                                 }
@@ -456,6 +473,7 @@ fun IntegrationsHubDialog(
                         onIngest = {
                             onIngestNote(noteTitle, noteBody, "Obsidian") { success, msg ->
                                 lastActionResult = msg
+                                lastActionWasSuccess = success
                                 if (success) {
                                     Toast.makeText(context, "Note & thoughts ingested!", Toast.LENGTH_SHORT).show()
                                 }
@@ -475,14 +493,20 @@ fun IntegrationsHubDialog(
                         onPlatformChange = { calPlatform = it },
                         onIngest = {
                             if (calPlatform.contains("Calendar", ignoreCase = true) || calPlatform.contains("Outlook", ignoreCase = true)) {
-                                onIngestCalendarEvent(calEventTitle, calDurationMinutes, calPlatform) { _, msg ->
+                                onIngestCalendarEvent(calEventTitle, calDurationMinutes, calPlatform) { success, msg ->
                                     lastActionResult = msg
-                                    Toast.makeText(context, "Event added to Time stream", Toast.LENGTH_SHORT).show()
+                                    lastActionWasSuccess = success
+                                    if (success) {
+                                        Toast.makeText(context, "Event added to Time stream", Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             } else {
-                                onIngestWorkSignal(calPlatform, calEventTitle, calDurationMinutes, true) { _, msg ->
+                                onIngestWorkSignal(calPlatform, calEventTitle, calDurationMinutes, true) { success, msg ->
                                     lastActionResult = msg
-                                    Toast.makeText(context, "Work activity logged", Toast.LENGTH_SHORT).show()
+                                    lastActionWasSuccess = success
+                                    if (success) {
+                                        Toast.makeText(context, "Work activity logged", Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             }
                         }
@@ -490,23 +514,33 @@ fun IntegrationsHubDialog(
                 }
             }
 
-            // Feedback Banner
+            // Feedback Banner — success, failure, or neutral device-scan notice.
             AnimatedVisibility(visible = lastActionResult != null) {
                 lastActionResult?.let { msg ->
+                    val bannerAccent = when (lastActionWasSuccess) {
+                        true -> LumaMint
+                        false -> LumaCoral
+                        null -> LumaCyan
+                    }
+                    val bannerIcon = when (lastActionWasSuccess) {
+                        true -> Icons.Default.CheckCircle
+                        false -> Icons.Default.ErrorOutline
+                        null -> Icons.Default.Info
+                    }
                     Spacer(modifier = Modifier.height(12.dp))
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
                             .background(LumaSurfaceElevated)
-                            .border(1.dp, LumaMint.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                            .border(1.dp, bannerAccent.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
                             .padding(12.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Default.CheckCircle,
+                                imageVector = bannerIcon,
                                 contentDescription = null,
-                                tint = LumaMint,
+                                tint = bannerAccent,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))

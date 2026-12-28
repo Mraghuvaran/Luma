@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,9 +62,9 @@ fun AddThoughtDialog(
     onDismiss: () -> Unit,
     onSaveThought: (content: String, thoughtType: String, tags: String) -> Unit
 ) {
-    var content by remember { mutableStateOf("") }
+    var content by rememberSaveable { mutableStateOf("") }
     var selectedType by remember { mutableStateOf("Idea") }
-    var tagsInput by remember { mutableStateOf("") }
+    var tagsInput by rememberSaveable { mutableStateOf("") }
 
     val types = listOf("Idea", "Reflection", "Note", "Voice Memo")
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)

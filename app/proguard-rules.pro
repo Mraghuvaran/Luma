@@ -1,21 +1,40 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Luma release shrinker rules (R8).
+# Room and Compose ship their own consumer rules; the rules below cover what
+# this app resolves reflectively.
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# --- Stack traces -----------------------------------------------------------
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# --- Moshi ------------------------------------------------------------------
+# Codegen adapters (*JsonAdapter) are instantiated reflectively by name.
+-keep class **JsonAdapter { *; }
+-keep class com.squareup.moshi.** { *; }
+-keepclassmembers class * {
+    @com.squareup.moshi.FromJson <methods>;
+    @com.squareup.moshi.ToJson <methods>;
+}
+-keepclassmembers class * {
+    @com.squareup.moshi.Json <fields>;
+}
+-keep @com.squareup.moshi.JsonQualifier interface * { *; }
+-dontwarn com.squareup.moshi.**
+-dontwarn org.jetbrains.annotations.**
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# --- Firebase Auth ----------------------------------------------------------
+# Kept wholesale: auth model classes cross JNI/reflection boundaries in play-services.
+-keep class com.google.firebase.auth.** { *; }
+-dontwarn com.google.firebase.auth.**
+
+# --- Kotlin / coroutines metadata ------------------------------------------
+-keep class kotlin.Metadata { *; }
+-dontwarn kotlin.**
+-dontwarn kotlinx.**
+-dontwarn kotlinx.coroutines.**
+
+# --- Kotlin reflection (pulled in by moshi-kotlin; unused codegen-only paths)
+-dontwarn kotlin.reflect.**
+-keep class kotlin.reflect.jvm.internal.impl.builtins.BuiltInsLoaderImpl
+-keepclassmembers class kotlin.Metadata {
+    public <methods>;
+}

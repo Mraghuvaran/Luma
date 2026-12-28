@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.DataObject
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,8 +31,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +63,10 @@ import com.example.ui.theme.LumaTextMuted
 import com.example.ui.theme.LumaTextPrimary
 import com.example.ui.theme.LumaTextSecondary
 import com.example.ui.viewmodel.LumaUiState
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 /**
  * Creative UI Pattern — Sovereign Vault & Data Portability (Phase 8, §16)
@@ -82,21 +92,116 @@ fun SovereignVaultDialog(
             uiState.insights.size +
             uiState.chapters.size
 
-    val jsonExportSnippet = buildString {
-        appendLine("{")
-        appendLine("  \"luma_version\": \"1.0.0\",")
-        appendLine("  \"exported_at\": ${System.currentTimeMillis()},")
-        appendLine("  \"data_sovereignty\": \"100% On-Device SQLite\",")
-        appendLine("  \"database_metrics\": {")
-        appendLine("    \"expenses_count\": ${uiState.expenses.size},")
-        appendLine("    \"activities_count\": ${uiState.activities.size},")
-        appendLine("    \"thoughts_count\": ${uiState.thoughts.size},")
-        appendLine("    \"decisions_count\": ${uiState.decisions.size},")
-        appendLine("    \"goals_count\": ${uiState.goals.size},")
-        appendLine("    \"insights_count\": ${uiState.insights.size},")
-        appendLine("    \"chapters_count\": ${uiState.chapters.size}")
-        appendLine("  }")
-        appendLine("}")
+    var showWipeConfirm by remember { mutableStateOf(false) }
+
+    val exportedAt = remember {
+        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
+            .apply { timeZone = TimeZone.getTimeZone("UTC") }
+            .format(Date())
+    }
+
+    // Full record-level export — every row in uiState, escaped and JSON-valid.
+    val jsonExportFull = remember(
+        uiState.expenses, uiState.activities, uiState.thoughts, uiState.decisions,
+        uiState.goals, uiState.insights, uiState.chapters
+    ) {
+        fun esc(s: String) = s.replace("\\", "\\\\").replace("\"", "\\\"")
+            .replace("\n", "\\n").replace("\r", "\\r")
+        buildString {
+            appendLine("{")
+            appendLine("""  "luma_export_version": 1,""")
+            appendLine("""  "exported_at": "$exportedAt",""")
+            appendLine("""  "storage": "on-device SQLite",""")
+            appendLine("""  "ai_disclosure": "Agent chat and pattern analysis send the relevant records to Google's Gemini API when you use those features. The rest never leaves the device.",""")
+            appendLine("""  "record_counts": {""")
+            appendLine("""    "expenses": ${uiState.expenses.size},""")
+            appendLine("""    "activities": ${uiState.activities.size},""")
+            appendLine("""    "thoughts": ${uiState.thoughts.size},""")
+            appendLine("""    "decisions": ${uiState.decisions.size},""")
+            appendLine("""    "goals": ${uiState.goals.size},""")
+            appendLine("""    "insights": ${uiState.insights.size},""")
+            appendLine("""    "chapters": ${uiState.chapters.size}""")
+            appendLine("  },")
+            appendLine("""  "expenses": [""")
+            uiState.expenses.forEachIndexed { i, e ->
+                append("""    {"id": ${e.id}, "amount": ${e.amount}, "category": "${esc(e.category)}", "note": "${esc(e.contextNote)}", "timestamp": ${e.timestamp}, "is_income": ${e.isIncome}, "source": "${esc(e.connectedSource)}"}""")
+                appendLine(if (i < uiState.expenses.lastIndex) "," else "")
+            }
+            appendLine("  ],")
+            appendLine("""  "activities": [""")
+            uiState.activities.forEachIndexed { i, a ->
+                append("""    {"id": ${a.id}, "title": "${esc(a.title)}", "type": "${esc(a.activityType)}", "duration_minutes": ${a.durationMinutes}, "timestamp": ${a.timestamp}, "source": "${esc(a.connectedSource)}", "energy": "${esc(a.energyLevel)}"}""")
+                appendLine(if (i < uiState.activities.lastIndex) "," else "")
+            }
+            appendLine("  ],")
+            appendLine("""  "thoughts": [""")
+            uiState.thoughts.forEachIndexed { i, t ->
+                append("""    {"id": ${t.id}, "content": "${esc(t.content)}", "type": "${esc(t.thoughtType)}", "tags": "${esc(t.tags)}", "timestamp": ${t.timestamp}, "pinned": ${t.isPinned}}""")
+                appendLine(if (i < uiState.thoughts.lastIndex) "," else "")
+            }
+            appendLine("  ],")
+            appendLine("""  "decisions": [""")
+            uiState.decisions.forEachIndexed { i, d ->
+                append("""    {"id": ${d.id}, "decision": "${esc(d.decisionText)}", "context": "${esc(d.contextText)}", "what_i_know": "${esc(d.whatIKnow)}", "what_i_dont_know": "${esc(d.whatIDontKnow)}", "expected_outcome": "${esc(d.expectedOutcome)}", "confidence_percent": ${d.confidencePercent}, "actual_outcome": "${esc(d.actualOutcome)}", "reflection": "${esc(d.reflectionText)}", "timestamp": ${d.timestamp}, "resolved": ${d.isResolved}}""")
+                appendLine(if (i < uiState.decisions.lastIndex) "," else "")
+            }
+            appendLine("  ],")
+            appendLine("""  "goals": [""")
+            uiState.goals.forEachIndexed { i, g ->
+                append("""    {"id": ${g.id}, "title": "${esc(g.title)}", "target_amount": ${g.targetAmount}, "current_amount": ${g.currentAmount}, "category": "${esc(g.category)}", "target_date": ${g.targetDate}, "completed": ${g.isCompleted}}""")
+                appendLine(if (i < uiState.goals.lastIndex) "," else "")
+            }
+            appendLine("  ],")
+            appendLine("""  "chapters": [""")
+            uiState.chapters.forEachIndexed { i, c ->
+                append("""    {"id": ${c.id}, "title": "${esc(c.title)}", "description": "${esc(c.description)}", "start_date": ${c.startDate}, "end_date": ${c.endDate ?: "null"}, "accent": "${esc(c.accentTone)}"}""")
+                appendLine(if (i < uiState.chapters.lastIndex) "," else "")
+            }
+            appendLine("  ],")
+            appendLine("""  "insights": [""")
+            uiState.insights.forEachIndexed { i, n ->
+                append("""    {"id": ${n.id}, "title": "${esc(n.title)}", "observation": "${esc(n.observation)}", "pattern": "${esc(n.pattern)}", "interpretation": "${esc(n.interpretation)}", "action": "${esc(n.optionalAction)}", "domain": "${esc(n.domain)}", "status": "${esc(n.status)}", "correction": "${esc(n.userCorrectionNote)}", "timestamp": ${n.timestamp}}""")
+                appendLine(if (i < uiState.insights.lastIndex) "," else "")
+            }
+            appendLine("  ]")
+            appendLine("}")
+        }
+    }
+
+    val jsonPreview = remember(jsonExportFull) {
+        jsonExportFull.lineSequence().take(30).joinToString("\n") +
+            "\n… preview truncated — Copy exports every record."
+    }
+
+    if (showWipeConfirm) {
+        AlertDialog(
+            onDismissRequest = { showWipeConfirm = false },
+            containerColor = LumaSurfaceElevated,
+            title = {
+                Text(text = "Wipe all data?", color = LumaTextPrimary, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Text(
+                    text = "This permanently deletes every expense, thought, decision, activity, goal, chapter and insight stored on this phone. There is no undo. Copy your JSON export first if you want to keep a record.",
+                    color = LumaTextSecondary,
+                    lineHeight = 18.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showWipeConfirm = false
+                    onClearData()
+                    Toast.makeText(context, "All data wiped from this device", Toast.LENGTH_SHORT).show()
+                }) {
+                    Text(text = "Wipe everything", color = Color(0xFFFF8A80), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showWipeConfirm = false }) {
+                    Text(text = "Cancel", color = LumaCyan)
+                }
+            }
+        )
     }
 
     ModalBottomSheet(
@@ -142,7 +247,7 @@ fun SovereignVaultDialog(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Local-first on-device privacy guarantee",
+                            text = "Every record stored on this device",
                             style = MaterialTheme.typography.labelSmall,
                             color = LumaTextMuted
                         )
@@ -187,17 +292,14 @@ fun SovereignVaultDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Surface(
-                    onClick = {
-                        onClearData()
-                        Toast.makeText(context, "All user data cleared from on-device database", Toast.LENGTH_SHORT).show()
-                    },
+                    onClick = { showWipeConfirm = true },
                     shape = RoundedCornerShape(10.dp),
                     color = Color(0xFF2A1518),
                     border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE57373)),
                     modifier = Modifier.weight(1f).testTag("vault_wipe_data_button")
                 ) {
                     Text(
-                        text = "🗑️ Wipe Data (Clean App)",
+                        text = "Wipe Data",
                         color = Color(0xFFFF8A80),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
@@ -209,7 +311,7 @@ fun SovereignVaultDialog(
                 Surface(
                     onClick = {
                         onLoadSampleData()
-                        Toast.makeText(context, "Sample authentic demo data loaded", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Sample data loaded — you can wipe it any time", Toast.LENGTH_SHORT).show()
                     },
                     shape = RoundedCornerShape(10.dp),
                     color = LumaDeepNavy,
@@ -217,7 +319,7 @@ fun SovereignVaultDialog(
                     modifier = Modifier.weight(1f).testTag("vault_load_sample_button")
                 ) {
                     Text(
-                        text = "✨ Load Demo Data",
+                        text = "Load Demo Data",
                         color = LumaCyan,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
@@ -255,7 +357,7 @@ fun SovereignVaultDialog(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Luma contains no tracking pixels, analytics SDKs, advertising IDs, or background sync workers. All calculations occur inside the local Android process.",
+                            text = "Luma contains no tracking pixels, analytics SDKs, advertising IDs, or background sync workers, and your records live in an on-device database. One honest exception: when you use the agent chat or pattern analysis, the relevant records are sent to Google's Gemini API for processing. Nothing else leaves the phone.",
                             style = MaterialTheme.typography.bodySmall,
                             color = LumaTextSecondary,
                             lineHeight = 18.sp
@@ -268,7 +370,7 @@ fun SovereignVaultDialog(
 
             // JSON Portability Preview
             Text(
-                text = "PORTABLE JSON EXPORT SCHEMA",
+                text = "FULL JSON EXPORT (PREVIEW)",
                 style = MaterialTheme.typography.labelSmall,
                 color = LumaTextSecondary,
                 letterSpacing = 1.sp
@@ -283,7 +385,7 @@ fun SovereignVaultDialog(
                     .padding(14.dp)
             ) {
                 Text(
-                    text = jsonExportSnippet,
+                    text = jsonPreview,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     color = LumaCyan,
@@ -301,8 +403,8 @@ fun SovereignVaultDialog(
                 LumaButton(
                     text = "Copy JSON Export",
                     onClick = {
-                        clipboardManager.setText(AnnotatedString(jsonExportSnippet))
-                        Toast.makeText(context, "Portable JSON export copied to clipboard", Toast.LENGTH_SHORT).show()
+                        clipboardManager.setText(AnnotatedString(jsonExportFull))
+                        Toast.makeText(context, "Full JSON export (${totalRecords} records) copied to clipboard", Toast.LENGTH_SHORT).show()
                     },
                     isPrimary = true,
                     accentColor = LumaMint,

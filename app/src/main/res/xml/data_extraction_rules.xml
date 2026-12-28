@@ -1,19 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
+   Backup/transfer rules for API 31+ (android:dataExtractionRules).
+   Excludes the journal database and the security prefs from both cloud
+   backup and device-to-device transfer as defense in depth behind
+   android:allowBackup="false".
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <exclude domain="database" path="luma_personal_os.db" />
+        <exclude domain="sharedpref" path="luma_sovereign_security_prefs.xml" />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <exclude domain="database" path="luma_personal_os.db" />
+        <exclude domain="sharedpref" path="luma_sovereign_security_prefs.xml" />
     </device-transfer>
-    -->
 </data-extraction-rules>

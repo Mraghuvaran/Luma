@@ -3,7 +3,6 @@ package com.example.data.integration
 import android.database.MatrixCursor
 import android.provider.CalendarContract
 import android.provider.Telephony
-import com.example.data.ingestion.SignalIngestionEngine
 import com.example.data.model.ExpenseEntity
 import com.example.data.model.TimeActivityEntity
 import com.example.service.FakeLumaDao
@@ -48,7 +47,7 @@ class DeviceReaderCursorTest {
     }
 
     @Test
-    fun `maps visible calendar events with duration and marker`() {
+    fun `maps visible calendar events with duration marker and provenance label`() {
         val activities = DeviceCalendarReader.mapCursor(
             cursor = calendarCursor(),
             existingMarkers = emptySet(),
@@ -62,12 +61,15 @@ class DeviceReaderCursorTest {
         assertEquals("Deep Work", first.activityType)
         assertEquals(60, first.durationMinutes)
         assertEquals(start1, first.timestamp)
-        assertEquals("Calendar:1", first.connectedSource)
+        // Marker dedupes through externalId; connectedSource stays the label.
+        assertEquals("Calendar:1", first.externalId)
+        assertEquals("Device Calendar", first.connectedSource)
 
         val second = activities[1]
         assertEquals("Meeting", second.activityType)
         assertEquals(30, second.durationMinutes)
-        assertEquals("Calendar:2", second.connectedSource)
+        assertEquals("Calendar:2", second.externalId)
+        assertEquals("Device Calendar", second.connectedSource)
     }
 
     @Test
@@ -77,7 +79,7 @@ class DeviceReaderCursorTest {
             existingMarkers = emptySet(),
             visibleCalendarIds = setOf(10L)
         )
-        assertTrue(activities.none { it.connectedSource == "Calendar:3" })
+        assertTrue(activities.none { it.externalId == "Calendar:3" })
     }
 
     @Test
@@ -98,10 +100,10 @@ class DeviceReaderCursorTest {
                 title = "Team Standup",
                 activityType = "Meeting",
                 durationMinutes = 30,
-                connectedSource = "Calendar:2"
+                externalId = "Calendar:2"
             )
         )
-        val existingMarkers = dao.activitiesList.map { it.connectedSource }.toSet()
+        val existingMarkers = dao.activitiesList.mapNotNull { it.externalId }.toSet()
 
         val activities = DeviceCalendarReader.mapCursor(
             cursor = calendarCursor(),
@@ -110,7 +112,7 @@ class DeviceReaderCursorTest {
         )
 
         assertEquals(1, activities.size)
-        assertEquals("Calendar:1", activities.first().connectedSource)
+        assertEquals("Calendar:1", activities.first().externalId)
     }
 
     // =========================================================================
@@ -132,11 +134,7 @@ class DeviceReaderCursorTest {
         return cursor
     }
 
-    private fun hdfcMarker(): String = DeviceSmsReader.markerFor(
-        SignalIngestionEngine.parseBankSms(hdfcBody).item!!.connectedSource,
-        smsAddress,
-        smsDate
-    )
+    private fun hdfcMarker(): String = DeviceSmsReader.markerFor(smsAddress, smsDate)
 
     @Test
     fun `maps only transactional rows from the sms cursor`() {
@@ -148,7 +146,9 @@ class DeviceReaderCursorTest {
         val entity = scan.imported.first()
         assertEquals(450.0, entity.amount, 0.01)
         assertEquals(smsDate, entity.timestamp)
-        assertTrue(entity.connectedSource.endsWith("sms:$smsAddress:$smsDate"))
+        assertEquals(hdfcMarker(), entity.externalId)
+        assertEquals("Bank SMS (UPI)", entity.connectedSource)
+        assertTrue(!entity.connectedSource.contains("sms:$smsAddress"))
     }
 
     @Test
@@ -158,10 +158,10 @@ class DeviceReaderCursorTest {
             ExpenseEntity(
                 amount = 450.0,
                 category = "Food",
-                connectedSource = hdfcMarker()
+                externalId = hdfcMarker()
             )
         )
-        val existingMarkers = dao.expensesList.map { it.connectedSource }.toSet()
+        val existingMarkers = dao.expensesList.mapNotNull { it.externalId }.toSet()
 
         val scan = DeviceSmsReader.mapCursor(smsCursor(), existingMarkers)
 

@@ -28,12 +28,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.DecisionEntity
@@ -60,7 +64,16 @@ fun DecisionCalibrationCanvas(
     modifier: Modifier = Modifier
 ) {
     val resolvedDecisions = decisions.filter { it.isResolved }
-    val calibrationScore = if (resolvedDecisions.isNotEmpty()) 84 else 78
+    val badgeText = if (resolvedDecisions.isEmpty()) {
+        "Awaiting outcomes"
+    } else {
+        "${resolvedDecisions.size} resolved"
+    }
+    val avgStatedConfidence = if (resolvedDecisions.isNotEmpty()) {
+        resolvedDecisions.map { it.confidencePercent }.average().toInt()
+    } else {
+        null
+    }
 
     Box(
         modifier = modifier
@@ -76,6 +89,10 @@ fun DecisionCalibrationCanvas(
             )
             .border(1.dp, LumaCoral.copy(alpha = 0.35f), RoundedCornerShape(26.dp))
             .padding(18.dp)
+            .semantics {
+                contentDescription = "Calibration chart: stated confidence plotted against realized outcomes for resolved decisions"
+                stateDescription = badgeText
+            }
             .testTag("decision_calibration_card")
     ) {
         Column {
@@ -134,7 +151,7 @@ fun DecisionCalibrationCanvas(
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = "$calibrationScore% Calibrated",
+                        text = badgeText,
                         color = LumaMint,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
@@ -149,6 +166,7 @@ fun DecisionCalibrationCanvas(
             val borderSubtleColor = LumaBorderSubtle
             val textMutedColor = LumaTextMuted
             val chartBgColor = LumaSurfaceElevated
+            val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
             // Calibration Chart
             Box(
@@ -184,54 +202,40 @@ fun DecisionCalibrationCanvas(
                         )
                     }
 
-                    // 2. Draw Ideal 45-degree Perfect Calibration Line (Dashed)
+                    // 2. Draw Ideal 45-degree Perfect Calibration Line (Dashed).
+                    //    In RTL the axis labels mirror, so the ideal line mirrors too.
+                    val idealStart = if (isRtl) Offset(w, h) else Offset(0f, h)
+                    val idealEnd = if (isRtl) Offset(0f, 0f) else Offset(w, 0f)
                     drawLine(
                         color = textMutedColor.copy(alpha = 0.5f),
-                        start = Offset(0f, h),
-                        end = Offset(w, 0f),
+                        start = idealStart,
+                        end = idealEnd,
                         strokeWidth = 1.5.dp.toPx(),
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
                     )
 
-                    // 3. User Calibration Curve Points (Empirical calibration)
-                    val empiricalPoints = listOf(
-                        Offset(w * 0.2f, h * (1f - 0.22f)),
-                        Offset(w * 0.4f, h * (1f - 0.42f)),
-                        Offset(w * 0.6f, h * (1f - 0.68f)),
-                        Offset(w * 0.8f, h * (1f - 0.82f)),
-                        Offset(w * 0.95f, h * (1f - 0.91f))
-                    )
+                    // 3. Empirical calibration curve — drawn only from recorded
+                    //    outcomes. Until outcome polarity exists in the data,
+                    //    the ideal line above is the only honest reference, and
+                    //    an overlay in the parent Box explains what is missing.
 
-                    // Draw curve line
-                    val curvePath = Path().apply {
-                        moveTo(0f, h)
-                        empiricalPoints.forEach { pt ->
-                            lineTo(pt.x, pt.y)
-                        }
-                    }
+                }
 
-                    drawPath(
-                        path = curvePath,
-                        brush = Brush.horizontalGradient(listOf(LumaCyan, LumaCoral)),
-                        style = Stroke(width = 3.dp.toPx())
-                    )
-
-                    // Draw glow points
-                    empiricalPoints.forEach { pt ->
-                        drawCircle(
-                            color = LumaCoral.copy(alpha = 0.25f),
-                            radius = 10.dp.toPx(),
-                            center = pt
-                        )
-                        drawCircle(
-                            color = LumaCoral,
-                            radius = 4.dp.toPx(),
-                            center = pt
-                        )
-                        drawCircle(
-                            color = Color.White,
-                            radius = 1.5.dp.toPx(),
-                            center = pt
+                if (resolvedDecisions.size < 3) {
+                    Box(
+                        modifier = Modifier.matchParentSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (resolvedDecisions.isEmpty()) {
+                                "No resolved decisions yet.\nResolve one and record what actually happened —\nyour curve plots stated confidence against real outcomes."
+                            } else {
+                                "${resolvedDecisions.size} resolved — the curve draws\nonce 3 decisions are resolved with recorded outcomes."
+                            },
+                            color = LumaTextMuted,
+                            fontSize = 11.sp,
+                            textAlign = TextAlign.Center,
+                            lineHeight = 16.sp
                         )
                     }
                 }
@@ -268,7 +272,11 @@ fun DecisionCalibrationCanvas(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Diagnosis: Slightly underconfident on high-impact calls. When you rate confidence at 80%, outcomes succeed 82% of the time.",
+                    text = if (avgStatedConfidence != null) {
+                        "Across ${resolvedDecisions.size} resolved decisions you stated an average of $avgStatedConfidence% confidence. The curve plots that against what actually happened as outcomes are recorded."
+                    } else {
+                        "Calibration compares how confident you were against what actually happened. Resolve a decision and record its outcome to start building your curve."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = LumaTextPrimary,
                     lineHeight = 17.sp

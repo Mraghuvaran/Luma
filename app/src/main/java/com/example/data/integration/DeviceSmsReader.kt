@@ -5,6 +5,7 @@ import android.database.Cursor
 import android.provider.Telephony
 import com.example.data.ingestion.SignalIngestionEngine
 import com.example.data.model.ExpenseEntity
+import java.util.Locale
 
 /**
  * Device SMS reader.
@@ -14,17 +15,30 @@ import com.example.data.model.ExpenseEntity
  * messages that parse as real financial transactions. Non-bank messages are
  * ignored entirely.
  *
- * Dedupe marker: `connectedSource = "<parser source> · sms:<address>:<date>"`.
- * Rows whose marker already exists in the local database are skipped.
+ * Sender filtering: only DLT/bank sender-ID prefixes (VM-, AX-, AD-, JM-, HD-,
+ * TD-, BP-, IB-, SM-) are read at all — personal numeric senders are never
+ * treated as transactions. The filter is applied both in the content-resolver
+ * selection and per row, so a fixture-level skip can never regress into a
+ * ledger row.
+ *
+ * Provenance: the dedupe marker `sms:<address>:<date>` lives in the row's
+ * `externalId` field; `connectedSource` keeps the human parser source label
+ * ("Bank SMS (UPI)", "Bank SMS", …).
  *
  * The row -> entity mapping ([mapRow] / [mapRows]) is pure Kotlin so it can be
- * unit tested on a plain JVM; [mapCursor] only adds cursor decoding on top.
+ * unit tested on a plain JVM; [mapCursor] only adds cursor decoding on top,
+ * and [read] adds the guarded provider query.
  */
 object DeviceSmsReader {
 
     const val WINDOW_DAYS = 90
     private const val DAY_MS = 86_400_000L
-    private const val MARKER_JOIN = " · sms:"
+    private const val MARKER_PREFIX = "sms"
+
+    /** DLT/bank sender-ID prefixes used by transactional senders in India. */
+    private val SENDER_ID_PREFIXES = listOf(
+        "VM-", "AX-", "AD-", "JM-", "HD-", "TD-", "BP-", "IB-", "SM-"
+    )
 
     data class SmsRow(
         val address: String,
@@ -34,20 +48,36 @@ object DeviceSmsReader {
 
     data class ScanResult(
         val parsedCount: Int,
-        val imported: List<ExpenseEntity>
+        val imported: List<ExpenseEntity>,
+        /** Non-null when the inbox could not be read (e.g. permission revoked). */
+        val error: String? = null
     )
 
-    fun markerFor(parserSource: String, address: String, date: Long): String =
-        "$parserSource$MARKER_JOIN$address:$date"
+    fun markerFor(address: String, date: Long): String =
+        "$MARKER_PREFIX:$address:$date"
+
+    /**
+     * Row-level sender filter mirroring the selection-level LIKE prefixes:
+     * true only for DLT/bank sender IDs, false for personal/unknown senders.
+     */
+    fun isTransactionSender(address: String): Boolean {
+        val normalized = address.trim().uppercase(Locale.ROOT)
+        return SENDER_ID_PREFIXES.any { normalized.startsWith(it) }
+    }
 
     private fun parse(row: SmsRow): Pair<String, ExpenseEntity>? {
-        val result = SignalIngestionEngine.parseBankSms(row.body)
+        if (!isTransactionSender(row.address)) return null
+
+        // The SMS timestamp is the authoritative fallback for the parse; a date
+        // embedded in the body wins inside the parser, and the reader then
+        // stamps the row with the message date below.
+        val result = SignalIngestionEngine.parseBankSms(row.body, row.date)
         val parsed = result.item
         if (!result.success || parsed == null) return null
 
-        val marker = markerFor(parsed.connectedSource, row.address, row.date)
+        val marker = markerFor(row.address, row.date)
         return marker to parsed.copy(
-            connectedSource = marker,
+            externalId = marker,
             timestamp = row.date
         )
     }
@@ -103,8 +133,11 @@ object DeviceSmsReader {
         mapRows(readRows(cursor), existingMarkers)
 
     /**
-     * Reads the inbox for the last 90 days and returns parsed/imported counts.
-     * Requires READ_SMS; callers must check the permission first.
+     * Reads the inbox for the last 90 days (bank sender IDs only) and returns
+     * parsed/imported counts, or an honest error result when the provider
+     * cannot be read (a mid-scan permission revoke surfaces as [ScanResult.error]
+     * instead of crashing the app). Requires READ_SMS; callers must check the
+     * permission first.
      */
     fun read(
         contentResolver: ContentResolver,
@@ -117,14 +150,26 @@ object DeviceSmsReader {
             Telephony.Sms.DATE,
             Telephony.Sms.BODY
         )
-        return contentResolver.query(
-            Telephony.Sms.Inbox.CONTENT_URI,
-            projection,
-            "${Telephony.Sms.DATE} >= ?",
-            arrayOf(since.toString()),
-            "${Telephony.Sms.DATE} DESC"
-        )?.use { cursor ->
-            mapCursor(cursor, existingMarkers)
-        } ?: ScanResult(0, emptyList())
+        val senderSelection = SENDER_ID_PREFIXES.joinToString(" OR ") {
+            "${Telephony.Sms.ADDRESS} LIKE ?"
+        }
+        val selection = "${Telephony.Sms.DATE} >= ? AND ($senderSelection)"
+        val selectionArgs = (listOf(since.toString()) + SENDER_ID_PREFIXES.map { "$it%" }).toTypedArray()
+
+        return try {
+            contentResolver.query(
+                Telephony.Sms.Inbox.CONTENT_URI,
+                projection,
+                selection,
+                selectionArgs,
+                "${Telephony.Sms.DATE} DESC"
+            )?.use { cursor ->
+                mapCursor(cursor, existingMarkers)
+            } ?: ScanResult(0, emptyList())
+        } catch (e: SecurityException) {
+            ScanResult(0, emptyList(), "Message access was revoked — grant it again in Settings.")
+        } catch (e: Exception) {
+            ScanResult(0, emptyList(), "Could not read messages — ${e.message ?: "unexpected error"}.")
+        }
     }
 }

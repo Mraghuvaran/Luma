@@ -13,11 +13,15 @@ import com.example.data.model.TimeActivityEntity
  * 30 days past to 30 days future, keeps only non-deleted events on visible
  * calendars, and maps each event to a [TimeActivityEntity] for the Time lens.
  *
- * Dedupe marker: `connectedSource = "Calendar:<eventId>"`. Events whose marker
- * already exists in the local database are skipped on the next scan.
+ * Provenance: the dedupe marker `Calendar:<eventId>` lives in the row's
+ * `externalId` field; `connectedSource` stays the human label
+ * ("Device Calendar"). Events whose marker already exists in the local
+ * database are skipped on the next scan.
  *
  * The cursor -> entity mapping is a pure function ([mapCursor]) so it can be
- * exercised with a MatrixCursor without a live provider.
+ * exercised with a MatrixCursor without a live provider, and [read] wraps the
+ * provider query so a mid-scan permission revoke becomes an honest failure
+ * result instead of a crash.
  */
 object DeviceCalendarReader {
 
@@ -32,6 +36,12 @@ object DeviceCalendarReader {
         val title: String,
         val dtStart: Long,
         val dtEnd: Long
+    )
+
+    /** Scan outcome: events to import, or an honest error when reading failed. */
+    data class CalendarScan(
+        val events: List<TimeActivityEntity>,
+        val error: String? = null
     )
 
     fun markerFor(eventId: Long): String = "$MARKER_PREFIX:$eventId"
@@ -60,7 +70,9 @@ object DeviceCalendarReader {
         return classified.copy(
             durationMinutes = durationMinutes,
             timestamp = row.dtStart,
-            connectedSource = marker
+            // Marker dedupes via the unique externalId index; connectedSource
+            // keeps the human provenance label from the classifier.
+            externalId = marker
         )
     }
 
@@ -101,37 +113,47 @@ object DeviceCalendarReader {
 
     /**
      * Reads the device calendar and returns only events not already imported.
-     * Requires READ_CALENDAR; callers must check the permission first.
+     * A revoked permission or provider failure is reported through
+     * [CalendarScan.error] instead of crashing. Requires READ_CALENDAR;
+     * callers must check the permission first.
      */
     fun read(
         contentResolver: ContentResolver,
         existingMarkers: Set<String>,
         now: Long = System.currentTimeMillis()
-    ): List<TimeActivityEntity> {
-        val windowStart = now - WINDOW_DAYS * DAY_MS
-        val windowEnd = now + WINDOW_DAYS * DAY_MS
-        val visibleCalendars = queryVisibleCalendarIds(contentResolver)
+    ): CalendarScan {
+        return try {
+            val windowStart = now - WINDOW_DAYS * DAY_MS
+            val windowEnd = now + WINDOW_DAYS * DAY_MS
+            val visibleCalendars = queryVisibleCalendarIds(contentResolver)
 
-        val projection = arrayOf(
-            CalendarContract.Events._ID,
-            CalendarContract.Events.TITLE,
-            CalendarContract.Events.DTSTART,
-            CalendarContract.Events.DTEND,
-            CalendarContract.Events.CALENDAR_ID
-        )
-        val selection = "${CalendarContract.Events.DELETED} = 0 " +
-            "AND ${CalendarContract.Events.DTSTART} >= ? " +
-            "AND ${CalendarContract.Events.DTSTART} <= ?"
+            val projection = arrayOf(
+                CalendarContract.Events._ID,
+                CalendarContract.Events.TITLE,
+                CalendarContract.Events.DTSTART,
+                CalendarContract.Events.DTEND,
+                CalendarContract.Events.CALENDAR_ID
+            )
+            val selection = "${CalendarContract.Events.DELETED} = 0 " +
+                "AND ${CalendarContract.Events.DTSTART} >= ? " +
+                "AND ${CalendarContract.Events.DTSTART} <= ?"
 
-        return contentResolver.query(
-            CalendarContract.Events.CONTENT_URI,
-            projection,
-            selection,
-            arrayOf(windowStart.toString(), windowEnd.toString()),
-            "${CalendarContract.Events.DTSTART} ASC"
-        )?.use { cursor ->
-            mapCursor(cursor, existingMarkers, visibleCalendars)
-        } ?: emptyList()
+            val events = contentResolver.query(
+                CalendarContract.Events.CONTENT_URI,
+                projection,
+                selection,
+                arrayOf(windowStart.toString(), windowEnd.toString()),
+                "${CalendarContract.Events.DTSTART} ASC"
+            )?.use { cursor ->
+                mapCursor(cursor, existingMarkers, visibleCalendars)
+            } ?: emptyList()
+
+            CalendarScan(events)
+        } catch (e: SecurityException) {
+            CalendarScan(emptyList(), "Calendar access was revoked — grant it again in Settings.")
+        } catch (e: Exception) {
+            CalendarScan(emptyList(), "Could not read the calendar — ${e.message ?: "unexpected error"}.")
+        }
     }
 
     private fun queryVisibleCalendarIds(contentResolver: ContentResolver): Set<Long> {

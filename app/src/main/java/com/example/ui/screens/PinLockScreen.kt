@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -62,7 +63,9 @@ import com.example.ui.theme.LumaSurfaceElevated
 import com.example.ui.theme.LumaTextMuted
 import com.example.ui.theme.LumaTextPrimary
 import com.example.ui.theme.LumaTextSecondary
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 enum class PinMode {
@@ -94,6 +97,23 @@ fun PinLockScreen(
     var tempPinForConfirmation by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
+    // PBKDF2 derivation is CPU-bound (600k iterations) and now runs off the
+    // main thread; while it is in flight the keypad is disabled and a progress
+    // indicator replaces the PIN dots.
+    var isVerifying by remember { mutableStateOf(false) }
+    var isSetting by remember { mutableStateOf(false) }
+    val isBusy = isVerifying || isSetting
+
+    // Lockout countdown: keypad is disabled while verifyPin is throttled.
+    var lockoutRemainingMs by remember { mutableStateOf(pinManager.lockoutRemainingMs()) }
+    val isLockedOut = pinMode == PinMode.AUTHENTICATE && lockoutRemainingMs > 0L
+    LaunchedEffect(Unit) {
+        while (true) {
+            lockoutRemainingMs = pinManager.lockoutRemainingMs()
+            delay(1000)
+        }
+    }
+
     val shakeOffset = remember { Animatable(0f) }
     val coroutineScope = rememberCoroutineScope()
 
@@ -119,14 +139,21 @@ fun PinLockScreen(
         }
     }
 
-    fun handlePinComplete(pin: String) {
+    // Suspends while PinSecurityManager derives/verifies the PBKDF2 hash on
+    // Dispatchers.Default, so the keypad stays responsive (no UI-thread ANR).
+    suspend fun handlePinComplete(pin: String) {
         when (pinMode) {
             PinMode.AUTHENTICATE -> {
-                if (pinManager.verifyPin(pin)) {
-                    haptics.celebrate()
-                    onUnlocked()
-                } else {
-                    triggerError("Incorrect PIN. Please try again.")
+                isVerifying = true
+                try {
+                    if (pinManager.verifyPin(pin)) {
+                        haptics.celebrate()
+                        onUnlocked()
+                    } else {
+                        triggerError("Incorrect PIN. Please try again.")
+                    }
+                } finally {
+                    isVerifying = false
                 }
             }
             PinMode.CREATE_STEP_1 -> {
@@ -138,7 +165,12 @@ fun PinLockScreen(
             }
             PinMode.CREATE_STEP_2 -> {
                 if (pin == tempPinForConfirmation) {
-                    pinManager.setPin(pin)
+                    isSetting = true
+                    try {
+                        pinManager.setPin(pin)
+                    } finally {
+                        isSetting = false
+                    }
                     haptics.celebrate()
                     onUnlocked()
                 } else {
@@ -163,7 +195,7 @@ fun PinLockScreen(
     }
 
     val subtitle = when (pinMode) {
-        PinMode.AUTHENTICATE -> "Local encrypted session with PBKDF2-SHA256"
+        PinMode.AUTHENTICATE -> "PIN verified locally with 600,000-round PBKDF2 — it locks the app, it is not disk encryption"
         PinMode.CREATE_STEP_1 -> "Choose a 4-digit code to protect your local vault"
         PinMode.CREATE_STEP_2 -> "Re-enter your 4-digit code to confirm"
     }
@@ -205,7 +237,7 @@ fun PinLockScreen(
             Spacer(modifier = Modifier.height(20.dp))
 
             Text(
-                text = "SOVEREIGN ENCRYPTION",
+                text = "SOVEREIGN PIN LOCK",
                 style = TextStyle(
                     fontFamily = EditorialMonoFontFamily,
                     fontSize = 11.sp,
@@ -240,26 +272,37 @@ fun PinLockScreen(
 
             Spacer(modifier = Modifier.height(32.dp))
 
-            // PIN Dots Indicator (4 Dots)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                for (i in 0 until 4) {
-                    val isFilled = i < enteredPin.length
-                    Box(
-                        modifier = Modifier
-                            .size(16.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (isFilled) LumaMint else Color.Transparent
-                            )
-                            .border(
-                                width = 1.5.dp,
-                                color = if (isFilled) LumaMint else LumaTextMuted.copy(alpha = 0.5f),
-                                shape = CircleShape
-                            )
-                    )
+            // PIN Dots Indicator (4 Dots) — replaced by a progress spinner while
+            // the PBKDF2 derivation runs off the main thread.
+            if (isBusy) {
+                CircularProgressIndicator(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .testTag("pin_busy_progress"),
+                    color = LumaMint,
+                    strokeWidth = 2.dp
+                )
+            } else {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    for (i in 0 until 4) {
+                        val isFilled = i < enteredPin.length
+                        Box(
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isFilled) LumaMint else Color.Transparent
+                                )
+                                .border(
+                                    width = 1.5.dp,
+                                    color = if (isFilled) LumaMint else LumaTextMuted.copy(alpha = 0.5f),
+                                    shape = CircleShape
+                                )
+                        )
+                    }
                 }
             }
 
@@ -282,6 +325,26 @@ fun PinLockScreen(
                             fontWeight = FontWeight.Medium
                         )
                     }
+                }
+            }
+
+            // Honest lockout countdown while verification is throttled
+            AnimatedVisibility(visible = isLockedOut) {
+                val lockoutSeconds = ceil(lockoutRemainingMs / 1000.0).toLong()
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(LumaCoral.copy(alpha = 0.12f))
+                        .border(1.dp, LumaCoral.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                        .testTag("pin_lockout_banner")
+                ) {
+                    Text(
+                        text = "Locked for ${lockoutSeconds}s after too many attempts",
+                        color = LumaCoral,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
             }
 
@@ -316,7 +379,7 @@ fun PinLockScreen(
                                             .clip(CircleShape)
                                             .background(LumaSurfaceElevated)
                                             .border(1.dp, LumaTextMuted.copy(alpha = 0.2f), CircleShape)
-                                            .clickable(role = Role.Button) {
+                                            .clickable(enabled = !isLockedOut && !isBusy, role = Role.Button) {
                                                 haptics.tick()
                                                 if (enteredPin.isNotEmpty()) {
                                                     enteredPin = enteredPin.dropLast(1)
@@ -341,7 +404,7 @@ fun PinLockScreen(
                                             .clip(CircleShape)
                                             .background(LumaSurfaceElevated)
                                             .border(1.dp, LumaTextMuted.copy(alpha = 0.25f), CircleShape)
-                                            .clickable(role = Role.Button) {
+                                            .clickable(enabled = !isLockedOut && !isBusy, role = Role.Button) {
                                                 haptics.tick()
                                                 if (enteredPin.length < 4) {
                                                     enteredPin += key
@@ -380,7 +443,7 @@ fun PinLockScreen(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = "Hardware-backed zero-knowledge derivation",
+                    text = "PBKDF2-SHA256 · 600,000 rounds · checked on this device only",
                     fontSize = 11.sp,
                     fontFamily = EditorialMonoFontFamily,
                     color = LumaTextMuted
@@ -390,7 +453,7 @@ fun PinLockScreen(
             if (isSetupRequired) {
                 Spacer(modifier = Modifier.height(14.dp))
                 Text(
-                    text = "SKIP PIN SETUP FOR NOW",
+                    text = "Skip — leave the vault unlocked",
                     style = TextStyle(
                         fontFamily = EditorialMonoFontFamily,
                         fontSize = 11.sp,
@@ -399,7 +462,7 @@ fun PinLockScreen(
                         color = LumaCyan
                     ),
                     modifier = Modifier
-                        .clickable(role = Role.Button) {
+                        .clickable(enabled = !isBusy, role = Role.Button) {
                             haptics.tick()
                             onUnlocked()
                         }

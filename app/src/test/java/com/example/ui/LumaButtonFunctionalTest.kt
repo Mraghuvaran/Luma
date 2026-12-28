@@ -11,8 +11,6 @@ import com.example.service.AgentService
 import com.example.service.AgentUndoRegistry
 import com.example.service.Content
 import com.example.service.GeminiChatMessage
-import com.example.service.GeminiChatRole
-import com.example.service.GeminiService
 import com.example.service.LumaAgentEngine
 import com.example.service.Part
 import com.example.service.Role
@@ -30,12 +28,11 @@ import org.junit.Test
 /**
  * End-to-End Functional Test Suite for every interactive button and agent action in Luma.
  * Covers:
- * 1. Quick Suggestion Chips (Overview, Food Spend, Log $25, Query Thoughts, Log Focus, Undo, Consult)
+ * 1. Quick Suggestion Chips (Overview, Food Spend, Log $25, Query Thoughts, Log Focus, Undo)
  * 2. Quick Capture Bar Parsing & Room Persistence (Expenses, Thoughts, Goals, Activities)
  * 3. Destructive & Undo Actions
  * 4. Clean App State & Manual Sample Data Seeding
  * 5. Decision Resolution & Goal Pacing Updates
- * 6. Multi-Agent Persona Switching
  */
 class LumaButtonFunctionalTest {
 
@@ -169,26 +166,6 @@ class LumaButtonFunctionalTest {
         assertEquals(1, dao.thoughtsList.size)
         assertEquals("Recoverable thought item", dao.thoughtsList.first().content)
         assertFalse(AgentUndoRegistry.hasUndoableAction())
-    }
-
-    @Test
-    fun testConsultSpecialistButton_delegatesBetweenPersonas() = runBlocking {
-        dao.insertExpense(ExpenseEntity(amount = 350.0, category = "Food", timestamp = System.currentTimeMillis()))
-
-        val turn = agentEngine.processAgentTurn(
-            userMessage = "Consult financial architect about my food spending",
-            persona = GeminiChatRole(
-                id = "life_strategist",
-                title = "Life Strategist",
-                subtitle = "Holistic counsel",
-                defaultModel = GeminiService.MODEL_FLASH,
-                systemInstruction = "Life Strategist"
-            ),
-            dao = dao
-        )
-
-        assertTrue(turn.actionsExecuted.any { it.toolName == "consult_specialist" })
-        assertTrue(turn.finalText.contains("Financial Architect"))
     }
 
     // =========================================================================

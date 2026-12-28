@@ -4,7 +4,6 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,25 +17,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.SpaceDashboard
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.SpaceDashboard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,27 +49,23 @@ import com.example.ui.theme.LocalRisoTheme
 import com.example.ui.theme.RisoBlue
 import com.example.ui.theme.RisoIncome
 import com.example.ui.theme.RisoOrange
-import com.example.ui.theme.RisoPink
 import com.example.ui.theme.RisoTeal
 import com.example.ui.theme.RisoViolet
 import com.example.ui.theme.RisoYellow
 
 enum class LumaLens(val label: String, val route: String) {
-    SNAPSHOT("Snapshot", "snapshot"),
     MONEY("Money", "money"),
     TIME("Time", "time"),
     MIND("Thoughts", "thoughts"),
-    PATTERNS("Patterns", "patterns"),
-    MIRROR("Mirror", "mirror");
+    LIFE("Life", "life");
 
     companion object {
         fun fromRoute(route: String?): LumaLens = when (route) {
             MONEY.route -> MONEY
             TIME.route -> TIME
             MIND.route -> MIND
-            PATTERNS.route -> PATTERNS
-            MIRROR.route -> MIRROR
-            else -> SNAPSHOT
+            LIFE.route -> LIFE
+            else -> MONEY
         }
     }
 }
@@ -88,7 +79,7 @@ enum class LumaLens(val label: String, val route: String) {
 fun LumaNavigationDock(
     currentLens: LumaLens,
     onLensSelect: (LumaLens) -> Unit,
-    onQuickActionClick: () -> Unit,
+    onAgentClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val risoTheme = LocalRisoTheme.current
@@ -116,20 +107,7 @@ fun LumaNavigationDock(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            // 1. Snapshot
-            val isSnapshot = currentLens == LumaLens.SNAPSHOT
-            LensTab(
-                label = "Snapshot",
-                activeIcon = Icons.Filled.SpaceDashboard,
-                inactiveIcon = Icons.Outlined.SpaceDashboard,
-                isSelected = isSnapshot,
-                accentColor = RisoBlue,
-                onClick = { onLensSelect(LumaLens.SNAPSHOT) },
-                tag = "nav_snapshot",
-                modifier = Modifier.weight(if (isSnapshot) 1.4f else 1f)
-            )
-
-            // 2. Money
+            // 1. Money
             val isMoney = currentLens == LumaLens.MONEY
             LensTab(
                 label = "Money",
@@ -142,7 +120,7 @@ fun LumaNavigationDock(
                 modifier = Modifier.weight(if (isMoney) 1.4f else 1f)
             )
 
-            // 3. Time
+            // 2. Time
             val isTime = currentLens == LumaLens.TIME
             LensTab(
                 label = "Time",
@@ -155,34 +133,32 @@ fun LumaNavigationDock(
                 modifier = Modifier.weight(if (isTime) 1.4f else 1f)
             )
 
-            // Central Quick Action Button
+            // Central Agent Entry Point — the single Luma agent surface
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(48.dp)
                     .clip(RoundedCornerShape(4.dp))
-                    .background(risoTheme.primaryAccent)
+                    .background(RisoBlue)
                     .border(2.dp, risoTheme.borderInkColor, RoundedCornerShape(4.dp))
                     .clickable(
                         role = Role.Button,
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
                         onClick = {
-                            haptics.pop()
-                            onQuickActionClick()
+                            haptics.agentPulse()
+                            onAgentClick()
                         }
                     )
-                    .testTag("nav_quick_capture"),
+                    .testTag("nav_agent"),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = "New entry",
+                    imageVector = Icons.Default.SmartToy,
+                    contentDescription = "Luma agent",
                     tint = if (risoTheme.isDark) Color(0xFF1C1A17) else Color(0xFFFDFBF6),
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(24.dp)
                 )
             }
 
-            // 4. Mind
+            // 3. Mind
             val isMind = currentLens == LumaLens.MIND
             LensTab(
                 label = "Mind",
@@ -195,30 +171,17 @@ fun LumaNavigationDock(
                 modifier = Modifier.weight(if (isMind) 1.4f else 1f)
             )
 
-            // 5. Patterns
-            val isPatterns = currentLens == LumaLens.PATTERNS
+            // 4. Life
+            val isLife = currentLens == LumaLens.LIFE
             LensTab(
-                label = "Patterns",
-                activeIcon = Icons.Filled.Hub,
-                inactiveIcon = Icons.Outlined.Hub,
-                isSelected = isPatterns,
-                accentColor = RisoPink,
-                onClick = { onLensSelect(LumaLens.PATTERNS) },
-                tag = "nav_patterns",
-                modifier = Modifier.weight(if (isPatterns) 1.4f else 1f)
-            )
-
-            // 6. Mirror
-            val isMirror = currentLens == LumaLens.MIRROR
-            LensTab(
-                label = "Mirror",
-                activeIcon = Icons.Filled.AutoAwesome,
-                inactiveIcon = Icons.Outlined.AutoAwesome,
-                isSelected = isMirror,
+                label = "Life",
+                activeIcon = Icons.Filled.AutoStories,
+                inactiveIcon = Icons.Outlined.AutoStories,
+                isSelected = isLife,
                 accentColor = RisoTeal,
-                onClick = { onLensSelect(LumaLens.MIRROR) },
-                tag = "nav_mirror",
-                modifier = Modifier.weight(if (isMirror) 1.4f else 1f)
+                onClick = { onLensSelect(LumaLens.LIFE) },
+                tag = "nav_life",
+                modifier = Modifier.weight(if (isLife) 1.4f else 1f)
             )
         }
 
@@ -245,16 +208,15 @@ private fun LensTab(
     val haptics = rememberLumaHaptics()
     val shape = RoundedCornerShape(4.dp)
     val risoTheme = LocalRisoTheme.current
-    val isLightAccent = accentColor == RisoYellow || accentColor == RisoPink || accentColor == RisoTeal
+    val isLightAccent = accentColor == RisoYellow || accentColor == RisoTeal
     val contentColor = if (isLightAccent) Color(0xFF1C1A17) else Color(0xFFFDFBF6)
 
     Box(
         modifier = modifier
             .clip(shape)
-            .clickable(
+            .selectable(
+                selected = isSelected,
                 role = Role.Tab,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
                 onClick = {
                     haptics.lensSwitch()
                     onClick()
@@ -275,9 +237,11 @@ private fun LensTab(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
+                // Text label below already names this tab; null description
+                // avoids a duplicated TalkBack announcement.
                 Icon(
                     imageVector = activeIcon,
-                    contentDescription = label,
+                    contentDescription = null,
                     tint = contentColor,
                     modifier = Modifier.size(13.dp)
                 )

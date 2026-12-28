@@ -57,64 +57,6 @@ object RisoColorTokens {
     val LedgerExpense = Color(0xFFD63A1E)     // Cash outflow red
 }
 
-/**
- * Unified Theme Specification for Riso Print System
- * Explicitly defines Light (Day Press) and Dark (Night Press) variants.
- * Uses high-contrast ink-on-ink strategies rather than digital surface elevations.
- */
-enum class RisoThemeVariant {
-    LIGHT,
-    DARK
-}
-
-data class RisoThemeSpec(
-    val variant: RisoThemeVariant,
-    val name: String,
-    val paperColor: Color,
-    val cardColor: Color,
-    val inkColor: Color,
-    val inkSoftColor: Color,
-    val inkWashColor: Color,
-    val primaryAccent: Color,
-    val secondaryAccent: Color,
-    val tertiaryAccent: Color,
-    val halftoneDotColor: Color,
-    val borderInkColor: Color,
-    val isDark: Boolean = variant == RisoThemeVariant.DARK
-)
-
-object RisoThemes {
-    val Light = RisoThemeSpec(
-        variant = RisoThemeVariant.LIGHT,
-        name = "Day Press (Uncoated Cream)",
-        paperColor = RisoColorTokens.PaperStock,
-        cardColor = RisoColorTokens.CardStock,
-        inkColor = RisoColorTokens.CarbonInk,
-        inkSoftColor = RisoColorTokens.DilutedInk,
-        inkWashColor = RisoColorTokens.InkWash,
-        primaryAccent = RisoColorTokens.FluorescentPink,
-        secondaryAccent = RisoColorTokens.FederalBlue,
-        tertiaryAccent = RisoColorTokens.SunflowerYellow,
-        halftoneDotColor = RisoColorTokens.CarbonInk.copy(alpha = 0.20f),
-        borderInkColor = RisoColorTokens.CarbonInk
-    )
-
-    val Dark = RisoThemeSpec(
-        variant = RisoThemeVariant.DARK,
-        name = "Night Press (Carbon Stock)",
-        paperColor = RisoColorTokens.PaperStockDark,
-        cardColor = RisoColorTokens.CardStockDark,
-        inkColor = RisoColorTokens.CarbonInkDark,
-        inkSoftColor = RisoColorTokens.DilutedInkDark,
-        inkWashColor = Color(0xFF2E2C26),
-        primaryAccent = RisoColorTokens.FluorescentPink,
-        secondaryAccent = RisoColorTokens.FederalBlue,
-        tertiaryAccent = RisoColorTokens.SunflowerYellow,
-        halftoneDotColor = RisoColorTokens.CarbonInkDark.copy(alpha = 0.15f),
-        borderInkColor = RisoColorTokens.CarbonInkDark
-    )
-}
-
 object RisoDimensionTokens {
     val BorderInkWidth: Dp = 2.dp             // Strict 2px ink boundary rule
     val BorderFineWidth: Dp = 1.dp            // Internal hairline registration mark

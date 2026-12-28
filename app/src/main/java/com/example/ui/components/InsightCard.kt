@@ -115,7 +115,7 @@ fun InsightCard(
                     Spacer(modifier = Modifier.width(4.dp))
                     IconButton(
                         onClick = { onDismiss(insight.id) },
-                        modifier = Modifier.size(28.dp).testTag("dismiss_insight_${insight.id}")
+                        modifier = Modifier.size(44.dp).testTag("dismiss_insight_${insight.id}")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
@@ -259,7 +259,7 @@ fun InsightCard(
                     // Correct button (§37)
                     IconButton(
                         onClick = { onCorrect(insight) },
-                        modifier = Modifier.size(36.dp).testTag("correct_insight_${insight.id}")
+                        modifier = Modifier.size(44.dp).testTag("correct_insight_${insight.id}")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Edit,
@@ -272,7 +272,7 @@ fun InsightCard(
                     // Save button
                     IconButton(
                         onClick = { onSave(insight.id) },
-                        modifier = Modifier.size(36.dp).testTag("save_insight_${insight.id}")
+                        modifier = Modifier.size(44.dp).testTag("save_insight_${insight.id}")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Bookmark,

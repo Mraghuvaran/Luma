@@ -146,7 +146,7 @@ fun TimeScreen(
                                 )
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(
-                                    text = "Calendar: Live",
+                                    text = "Calendar: manual scan",
                                     color = LumaTextPrimary,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold
@@ -244,7 +244,7 @@ fun TimeScreen(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     Text(
-                        text = "Meeting clusters on Tuesday & Thursday account for 68% of weekly communication strain.",
+                        text = "Context factor weighs your meeting load against focus time, computed from the activities you log.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = LumaTextSecondary,
                         lineHeight = 20.sp
@@ -252,9 +252,9 @@ fun TimeScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    val focusRatio = if (totalMinutes > 0) (focusMinutes.toFloat() / totalMinutes).coerceIn(0f, 1f) else 0.5f
+                    val focusRatio = if (totalMinutes > 0) (focusMinutes.toFloat() / totalMinutes).coerceIn(0f, 1f) else 0f
                     LinearProgressIndicator(
-                        progress = { if (focusRatio.isNaN()) 0.5f else focusRatio.coerceIn(0f, 1f) },
+                        progress = { if (focusRatio.isNaN()) 0f else focusRatio.coerceIn(0f, 1f) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(6.dp)
@@ -269,13 +269,16 @@ fun TimeScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
+                        val hasTimeData = totalMinutes > 0
+                        val focusLabel = if (hasTimeData) "${(focusRatio * 100).toInt()}%" else "—%"
+                        val meetingLabel = if (hasTimeData) "${100 - (focusRatio * 100).toInt()}%" else "—%"
                         Text(
-                            text = "● Focus Hours (${(focusRatio * 100).toInt()}%)",
+                            text = "● Focus Hours ($focusLabel)",
                             fontSize = 11.sp,
                             color = LumaCyan
                         )
                         Text(
-                            text = "● Meeting Hours (${(100 - (focusRatio * 100).toInt())}%)",
+                            text = "● Meeting Hours ($meetingLabel)",
                             fontSize = 11.sp,
                             color = LumaAmber
                         )

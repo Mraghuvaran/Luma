@@ -36,8 +36,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.LumaAmber
@@ -50,6 +55,7 @@ import com.example.ui.theme.LumaTextMuted
 import com.example.ui.theme.LumaTextPrimary
 import com.example.ui.theme.LumaTextSecondary
 import com.example.ui.theme.LumaViolet
+import com.example.ui.util.LumaFormatUtils
 
 data class DayRhythmPoint(
     val dayLabel: String, // Mon, Tue, Wed, Thu, Fri, Sat, Sun
@@ -68,7 +74,9 @@ fun LumaRhythmCanvas(
     points: List<DayRhythmPoint>,
     modifier: Modifier = Modifier
 ) {
-    var selectedIndex by remember { mutableIntStateOf(points.size - 1) }
+    // Keyed on size so a fresh install (points arriving after the first
+    // composition) highlights the last day instead of index -1.
+    var selectedIndex by remember(points.size) { mutableIntStateOf(points.size - 1) }
     val activePoint = points.getOrNull(selectedIndex) ?: points.lastOrNull()
 
     Column(
@@ -78,6 +86,13 @@ fun LumaRhythmCanvas(
             .background(LumaSurface)
             .border(1.dp, LumaBorderSubtle, RoundedCornerShape(20.dp))
             .padding(16.dp)
+            .semantics {
+                contentDescription = "Seven day chart: spend and meeting hours per day"
+                if (activePoint != null) {
+                    stateDescription =
+                        "${activePoint.dayLabel}: ${LumaFormatUtils.formatRupees(activePoint.spendAmount)} spend, ${activePoint.meetingHours} hours in meetings"
+                }
+            }
             .testTag("luma_rhythm_canvas_container")
     ) {
         Row(
@@ -112,7 +127,7 @@ fun LumaRhythmCanvas(
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
-                        text = "${activePoint.dayLabel}: ₹${activePoint.spendAmount.toInt()} · ${activePoint.meetingHours}h",
+                        text = "${activePoint.dayLabel}: ${LumaFormatUtils.formatRupees(activePoint.spendAmount)} · ${activePoint.meetingHours}h",
                         color = LumaTextPrimary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
@@ -126,12 +141,13 @@ fun LumaRhythmCanvas(
 
         // Interactive Canvas
         val textMutedColor = LumaTextMuted
+        val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(130.dp)
-                .pointerInput(points) {
+                .pointerInput(points, isRtl) {
                     detectTapGestures { offset ->
                         if (points.isEmpty()) return@detectTapGestures
                         val maxIndex = points.size - 1
@@ -139,8 +155,9 @@ fun LumaRhythmCanvas(
                             selectedIndex = 0
                             return@detectTapGestures
                         }
+                        val tapX = if (isRtl) size.width - offset.x else offset.x
                         val stepX = size.width / maxIndex.toFloat().coerceAtLeast(1f)
-                        val index = (offset.x / stepX).toInt().coerceIn(0, maxIndex)
+                        val index = (tapX / stepX).toInt().coerceIn(0, maxIndex)
                         selectedIndex = index
                     }
                 }
@@ -148,17 +165,22 @@ fun LumaRhythmCanvas(
             Canvas(modifier = Modifier.fillMaxWidth().height(130.dp)) {
                 if (points.isEmpty() || size.width <= 0f || size.height <= 0f) return@Canvas
 
+                val rtl = layoutDirection == LayoutDirection.Rtl
                 val maxSpend = points.maxOfOrNull { it.spendAmount }?.coerceAtLeast(1000.0) ?: 1000.0
                 val width = size.width
                 val height = size.height
                 val pointCount = points.size
                 val stepX = if (pointCount > 1) width / (pointCount - 1).toFloat() else 0f
+                fun xAt(i: Int): Float {
+                    val raw = if (pointCount > 1) i * stepX else width / 2f
+                    return if (rtl) width - raw else raw
+                }
 
                 val rhythmPath = Path()
                 val fillPath = Path()
 
                 points.forEachIndexed { i, p ->
-                    val x = if (pointCount > 1) i * stepX else width / 2f
+                    val x = xAt(i)
                     // Invert y: higher spend = wave peak near top
                     val normY = (p.spendAmount / maxSpend).toFloat().coerceIn(0.1f, 0.9f)
                     val y = height - (normY * (height - 30.dp.toPx())) - 15.dp.toPx()
@@ -168,7 +190,7 @@ fun LumaRhythmCanvas(
                         fillPath.moveTo(x, height)
                         fillPath.lineTo(x, y)
                     } else {
-                        val prevX = (i - 1) * stepX
+                        val prevX = xAt(i - 1)
                         val prevP = points[i - 1]
                         val prevNormY = (prevP.spendAmount / maxSpend).toFloat().coerceIn(0.1f, 0.9f)
                         val prevY = height - (prevNormY * (height - 30.dp.toPx())) - 15.dp.toPx()
@@ -184,7 +206,7 @@ fun LumaRhythmCanvas(
                     }
                 }
 
-                fillPath.lineTo(width, height)
+                fillPath.lineTo(xAt(pointCount - 1), height)
                 fillPath.close()
 
                 // Draw subtle gradient under wave
@@ -207,7 +229,7 @@ fun LumaRhythmCanvas(
 
                 // Draw node indicators
                 points.forEachIndexed { i, p ->
-                    val x = if (pointCount > 1) i * stepX else width / 2f
+                    val x = xAt(i)
                     val normY = (p.spendAmount / maxSpend).toFloat().coerceIn(0.1f, 0.9f)
                     val y = height - (normY * (height - 30.dp.toPx())) - 15.dp.toPx()
 

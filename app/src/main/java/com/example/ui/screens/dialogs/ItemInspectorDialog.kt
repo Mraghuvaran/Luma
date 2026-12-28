@@ -31,6 +31,7 @@ import com.example.service.AgentUndoRegistry
 import com.example.ui.theme.*
 import com.example.ui.util.LumaFormatUtils
 import kotlinx.coroutines.launch
+import java.math.BigDecimal
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -188,7 +189,7 @@ fun ItemInspectorDialog(
                             }
                         },
                         onConsult = {
-                            onConsultAi("Analyze my expense #${item.entity.id} (₹${item.entity.amount} in ${item.entity.category}) against my budget trends.")
+                            onConsultAi("Analyze my expense #${item.entity.id} (${LumaFormatUtils.formatRupees(item.entity.amount)} in ${item.entity.category}) against my budget trends.")
                             onDismiss()
                         }
                     )
@@ -266,7 +267,7 @@ fun ItemInspectorDialog(
                                     isCompleted = (item.entity.currentAmount + delta) >= item.entity.targetAmount
                                 )
                                 dao.updateGoal(updated)
-                                Toast.makeText(context, "+₹$delta added to ${updated.title}", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "${LumaFormatUtils.formatRupees(delta)} added to ${updated.title}", Toast.LENGTH_SHORT).show()
                                 onDismiss()
                             }
                         },
@@ -279,7 +280,7 @@ fun ItemInspectorDialog(
                             }
                         },
                         onConsult = {
-                            onConsultAi("Evaluate my progress for milestone goal: \"${item.entity.title}\" (₹${item.entity.currentAmount.toInt()}/₹${item.entity.targetAmount.toInt()})")
+                            onConsultAi("Evaluate my progress for milestone goal: \"${item.entity.title}\" (${LumaFormatUtils.formatRupees(item.entity.currentAmount)}/${LumaFormatUtils.formatRupees(item.entity.targetAmount)})")
                             onDismiss()
                         }
                     )
@@ -361,7 +362,16 @@ private fun ExpenseInspectorView(
     var note by remember { mutableStateOf(expense.contextNote) }
     var isIncome by remember { mutableStateOf(expense.isIncome) }
 
-    val categories = listOf("Food", "Transport", "SaaS", "Health", "Shopping", "Learning", "Housing", "Income")
+    // Unified category list + the record's current value so it stays reachable.
+    val categories = remember(expense.category) {
+        val current = expense.category
+        val base = ExpenseCategories.standard + ExpenseCategories.income
+        if (current.isNotBlank() && base.none { it.equals(current, ignoreCase = true) }) {
+            base + current
+        } else {
+            base
+        }
+    }
 
     if (!isEditing) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -430,10 +440,24 @@ private fun ExpenseInspectorView(
         }
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            var amountErrorVisible by remember { mutableStateOf(false) }
+            val parsedAmount = amountText.toDoubleOrNull()
+            val amountInvalid = parsedAmount == null || parsedAmount <= 0.0
             OutlinedTextField(
                 value = amountText,
-                onValueChange = { amountText = it },
+                onValueChange = { input ->
+                    if (input.isEmpty() || input.matches(Regex("^\\d*(\\.\\d{0,2})?$"))) {
+                        amountText = input
+                        amountErrorVisible = false
+                    }
+                },
                 label = { Text("Amount (₹)") },
+                isError = amountErrorVisible && amountInvalid,
+                supportingText = {
+                    if (amountErrorVisible && amountInvalid) {
+                        Text("Enter an amount greater than 0, up to 2 decimals")
+                    }
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.fillMaxWidth().testTag("edit_expense_amount"),
                 colors = defaultTextFieldColors()
@@ -449,7 +473,7 @@ private fun ExpenseInspectorView(
                     Surface(
                         onClick = {
                             category = cat
-                            if (cat == "Income") isIncome = true
+                            isIncome = cat.equals(ExpenseCategories.income, ignoreCase = true)
                         },
                         shape = RoundedCornerShape(8.dp),
                         color = if (isSelected) LumaCyan.copy(alpha = 0.2f) else LumaSurfaceElevated,
@@ -485,8 +509,18 @@ private fun ExpenseInspectorView(
 
             Button(
                 onClick = {
-                    val parsed = amountText.toDoubleOrNull() ?: expense.amount
-                    onSave(expense.copy(amount = parsed, category = category, contextNote = note, isIncome = isIncome))
+                    if (amountInvalid) {
+                        amountErrorVisible = true
+                    } else {
+                        onSave(
+                            expense.copy(
+                                amount = parsedAmount,
+                                category = category,
+                                contextNote = note,
+                                isIncome = isIncome
+                            )
+                        )
+                    }
                 },
                 modifier = Modifier.fillMaxWidth().testTag("save_expense_button"),
                 colors = ButtonDefaults.buttonColors(containerColor = LumaCyan, contentColor = Color.Black),
@@ -767,8 +801,8 @@ private fun GoalInspectorView(
     onConsult: () -> Unit
 ) {
     var title by remember { mutableStateOf(goal.title) }
-    var targetText by remember { mutableStateOf(goal.targetAmount.toInt().toString()) }
-    var currentText by remember { mutableStateOf(goal.currentAmount.toInt().toString()) }
+    var targetText by remember { mutableStateOf(BigDecimal.valueOf(goal.targetAmount).stripTrailingZeros().toPlainString()) }
+    var currentText by remember { mutableStateOf(BigDecimal.valueOf(goal.currentAmount).stripTrailingZeros().toPlainString()) }
     var category by remember { mutableStateOf(goal.category) }
 
     val progress = if (goal.targetAmount > 0.0) {
@@ -788,7 +822,7 @@ private fun GoalInspectorView(
                     Text(text = goal.title, color = LumaTextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "${LumaFormatUtils.formatRupees(goal.currentAmount.toInt())} of ${LumaFormatUtils.formatRupees(goal.targetAmount.toInt())}",
+                        text = "${LumaFormatUtils.formatRupees(goal.currentAmount)} of ${LumaFormatUtils.formatRupees(goal.targetAmount)}",
                         color = LumaCoral,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -824,7 +858,7 @@ private fun GoalInspectorView(
                         shape = RoundedCornerShape(8.dp),
                         border = androidx.compose.foundation.BorderStroke(1.dp, LumaCoral.copy(alpha = 0.4f))
                     ) {
-                        Text(text = "+₹${amt.toInt()}", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(text = "+${LumaFormatUtils.formatRupees(amt)}", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -835,6 +869,13 @@ private fun GoalInspectorView(
             )
         }
     } else {
+        var targetErrorVisible by remember { mutableStateOf(false) }
+        var currentErrorVisible by remember { mutableStateOf(false) }
+        val parsedTarget = targetText.toDoubleOrNull()
+        val parsedCurrent = currentText.toDoubleOrNull()
+        val targetInvalid = parsedTarget == null || parsedTarget <= 0.0
+        val currentInvalid = parsedCurrent == null || parsedCurrent < 0.0
+
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             OutlinedTextField(
                 value = title,
@@ -846,27 +887,59 @@ private fun GoalInspectorView(
 
             OutlinedTextField(
                 value = targetText,
-                onValueChange = { targetText = it },
+                onValueChange = { input ->
+                    if (input.isEmpty() || input.matches(Regex("^\\d*(\\.\\d{0,2})?$"))) {
+                        targetText = input
+                        targetErrorVisible = false
+                    }
+                },
                 label = { Text("Target Amount (₹)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                isError = targetErrorVisible && targetInvalid,
+                supportingText = {
+                    if (targetErrorVisible && targetInvalid) {
+                        Text("Enter a target greater than 0")
+                    }
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.fillMaxWidth().testTag("edit_goal_target"),
                 colors = defaultTextFieldColors()
             )
 
             OutlinedTextField(
                 value = currentText,
-                onValueChange = { currentText = it },
+                onValueChange = { input ->
+                    if (input.isEmpty() || input.matches(Regex("^\\d*(\\.\\d{0,2})?$"))) {
+                        currentText = input
+                        currentErrorVisible = false
+                    }
+                },
                 label = { Text("Saved / Current Amount (₹)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                isError = currentErrorVisible && currentInvalid,
+                supportingText = {
+                    if (currentErrorVisible && currentInvalid) {
+                        Text("Enter 0 or more, up to 2 decimals")
+                    }
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.fillMaxWidth().testTag("edit_goal_current"),
                 colors = defaultTextFieldColors()
             )
 
             Button(
                 onClick = {
-                    val target = targetText.toDoubleOrNull() ?: goal.targetAmount
-                    val current = currentText.toDoubleOrNull() ?: goal.currentAmount
-                    onSave(goal.copy(title = title, targetAmount = target, currentAmount = current, isCompleted = current >= target))
+                    if (targetInvalid || currentInvalid) {
+                        targetErrorVisible = targetInvalid
+                        currentErrorVisible = currentInvalid
+                    } else {
+                        onSave(
+                            goal.copy(
+                                title = title,
+                                targetAmount = parsedTarget,
+                                currentAmount = parsedCurrent,
+                                isCompleted = parsedCurrent >= parsedTarget
+                            )
+                        )
+                    }
                 },
                 modifier = Modifier.fillMaxWidth().testTag("save_goal_button"),
                 colors = ButtonDefaults.buttonColors(containerColor = LumaCoral, contentColor = Color.White),

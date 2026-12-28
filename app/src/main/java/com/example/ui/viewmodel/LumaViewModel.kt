@@ -34,7 +34,10 @@ import com.example.service.LumaAgentEngine
 import com.example.service.LumaTtsHelper
 import com.example.service.TranscriptionResult
 import com.example.ui.components.DayRhythmPoint
+import com.example.ui.util.LumaFormatUtils
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -42,12 +45,37 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+
+/**
+ * One-shot UI events surfaced by the ViewModel (snackbar messages, mostly).
+ * Emitted through a buffered channel so failures are never swallowed silently.
+ */
+sealed interface LumaUiEvent {
+    data class ShowMessage(val message: String) : LumaUiEvent
+}
+
+/** externalId prefixes for rows imported from each device conduit. */
+private const val CALENDAR_EXTERNAL_PREFIX = "Calendar:"
+private const val SMS_EXTERNAL_PREFIX = "sms:"
+
+/**
+ * Marker prefixes written by pre-externalId-era SMS imports (the migration
+ * back-filled `externalId` from marker-style `connectedSource` values), so a
+ * revoke also removes rows imported before the marker format was cleaned up.
+ */
+private val LEGACY_SMS_EXTERNAL_PREFIXES = listOf(
+    "Bank SMS (UPI) · sms:", "Bank SMS · sms:", "Google Pay · sms:",
+    "Apple Pay · sms:", "PhonePe · sms:", "Paytm · sms:", "CRED · sms:",
+    "Credit Card · sms:", "Debit Card · sms:", "ATM Cash · sms:",
+    "Bank Transfer · sms:"
+)
 
 data class MirrorSummary(
     val moneySpent: Double,
@@ -90,31 +118,57 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
     private val dao = LumaDatabase.getInstance(application).lumaDao()
     private val repository = LumaRepository(dao)
 
+    // One-shot events for the UI (a Snackbar collector picks these up).
+    private val _uiEvents = Channel<LumaUiEvent>(Channel.BUFFERED)
+    val uiEvents: Flow<LumaUiEvent> = _uiEvents.receiveAsFlow()
+
+    /** Never throws: a full or uncollected channel drops the event rather than crashing work. */
+    private fun postEvent(message: String) {
+        _uiEvents.trySend(LumaUiEvent.ShowMessage(message))
+    }
+
+    private fun saveFailed(e: Throwable): String =
+        "Couldn't save — ${e.message ?: "unexpected error"}"
+
     init {
-        // App launches with configured conduit slots and calibrated life data
+        // Only configuration is seeded on launch: the inert conduit slots the
+        // Integrations Hub renders. Journal data (expenses, thoughts, …) is
+        // never fabricated — it arrives solely through explicit user action
+        // (manual entry, device scans, or the opt-in sample load).
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 if (dao.getAllSources().firstOrNull()?.isEmpty() != false) {
                     dao.insertAllSources(InitialDataSeeder.defaultConduits())
                 }
-                if (dao.getAllExpenses().firstOrNull()?.isEmpty() != false) {
-                    InitialDataSeeder.seedInitialData(dao)
-                }
             } catch (e: Exception) {
                 android.util.Log.w("LumaViewModel", "Seed failed: ${e.message}")
+                postEvent(saveFailed(e))
             }
         }
     }
 
     fun clearAllUserData() {
         viewModelScope.launch(Dispatchers.IO) {
-            dao.clearAllUserData()
+            try {
+                dao.clearAllUserData()
+                // Reset the conduit configuration too (REPLACE on sourceId), so
+                // the Hub never claims stale counts for wiped data.
+                dao.insertAllSources(InitialDataSeeder.defaultConduits())
+            } catch (e: Exception) {
+                android.util.Log.w("LumaViewModel", "clearAllUserData failed: ${e.message}")
+                postEvent(saveFailed(e))
+            }
         }
     }
 
     fun loadSampleData() {
         viewModelScope.launch(Dispatchers.IO) {
-            InitialDataSeeder.seedInitialData(dao)
+            try {
+                InitialDataSeeder.seedInitialData(dao)
+            } catch (e: Exception) {
+                android.util.Log.w("LumaViewModel", "loadSampleData failed: ${e.message}")
+                postEvent(saveFailed(e))
+            }
         }
     }
 
@@ -183,10 +237,11 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
         @Suppress("UNCHECKED_CAST")
         val dailyPatList = (params[9] as? List<DailyPatternEntity>) ?: emptyList()
 
-        // Calculate balance
+        // Calculate balance. Negative is meaningful (overdraft / spending more
+        // than income) and must surface as-is — never clamped to zero.
         val totalIncome = expList.filter { it.isIncome }.sumOf { it.amount }
         val totalExpense = expList.filter { !it.isIncome }.sumOf { it.amount }
-        val netBalance = (totalIncome - totalExpense).coerceAtLeast(0.0)
+        val netBalance = totalIncome - totalExpense
 
         // Calculate this week's expenses (last 7 days)
         val weekAgo = System.currentTimeMillis() - 7L * 24 * 3600 * 1000
@@ -245,7 +300,7 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LumaUiState())
 
-    private fun buildRhythmPoints(
+    internal fun buildRhythmPoints(
         expenses: List<ExpenseEntity>,
         activities: List<TimeActivityEntity>
     ): List<DayRhythmPoint> {
@@ -281,24 +336,18 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
             val meetingHours = (dayActs.filter { it.activityType == "Meeting" }.sumOf { it.durationMinutes } / 60f)
             val focusHours = (dayActs.filter { it.activityType == "Deep Work" }.sumOf { it.durationMinutes } / 60f)
 
-            // Ensure realistic non-zero wave baseline
-            val finalSpend = if (daySpend > 0) daySpend else when (dayLabel) {
-                "Tue" -> 1032.0
-                "Thu" -> 1840.0
-                "Fri" -> 720.0
-                "Sat" -> 2100.0
-                "Sun" -> 950.0
-                else -> 420.0
-            }
-            val finalMeetings = if (meetingHours > 0) meetingHours else if (dayLabel in listOf("Tue", "Thu")) 3.5f else 0.5f
-
             points.add(
                 DayRhythmPoint(
                     dayLabel = dayLabel,
-                    spendAmount = finalSpend,
-                    meetingHours = finalMeetings,
-                    focusHours = if (focusHours > 0) focusHours else 2.5f,
-                    dominantDomain = if (finalMeetings > 2.5f) "Meetings" else "Balance"
+                    spendAmount = daySpend,
+                    meetingHours = meetingHours,
+                    focusHours = focusHours,
+                    dominantDomain = when {
+                        meetingHours > 2.5f -> "Meetings"
+                        focusHours > 2.0f -> "Focus"
+                        daySpend > 0 -> "Spending"
+                        else -> "Quiet"
+                    }
                 )
             )
         }
@@ -308,48 +357,69 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
     // === ACTIONS ===
 
     fun addExpense(amount: Double, category: String, contextNote: String, isIncome: Boolean) {
+        if (!amount.isFinite() || amount <= 0.0) {
+            android.util.Log.w("LumaViewModel", "Rejected expense with invalid amount: $amount")
+            postEvent("Couldn't save — enter an amount greater than zero.")
+            return
+        }
+        val rounded = Math.round(amount * 100.0) / 100.0
         viewModelScope.launch(Dispatchers.IO) {
-            repository.addExpense(
-                ExpenseEntity(
-                    amount = amount,
-                    category = category,
-                    contextNote = contextNote,
-                    timestamp = System.currentTimeMillis(),
-                    isIncome = isIncome,
-                    connectedSource = "Manual"
+            try {
+                repository.addExpense(
+                    ExpenseEntity(
+                        amount = rounded,
+                        category = category,
+                        contextNote = contextNote,
+                        timestamp = System.currentTimeMillis(),
+                        isIncome = isIncome,
+                        connectedSource = "Manual"
+                    )
                 )
-            )
-            // Trigger automatic pattern scan
-            runPatternScan()
+                // Trigger automatic pattern scan
+                runPatternScan()
+            } catch (e: Exception) {
+                android.util.Log.w("LumaViewModel", "addExpense failed: ${e.message}")
+                postEvent(saveFailed(e))
+            }
         }
     }
 
     fun addThought(content: String, thoughtType: String, tags: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            repository.addThought(
-                ThoughtEntity(
-                    content = content,
-                    thoughtType = thoughtType,
-                    tags = tags,
-                    timestamp = System.currentTimeMillis()
+            try {
+                repository.addThought(
+                    ThoughtEntity(
+                        content = content,
+                        thoughtType = thoughtType,
+                        tags = tags,
+                        timestamp = System.currentTimeMillis()
+                    )
                 )
-            )
+            } catch (e: Exception) {
+                android.util.Log.w("LumaViewModel", "addThought failed: ${e.message}")
+                postEvent(saveFailed(e))
+            }
         }
     }
 
     fun addActivity(title: String, activityType: String, durationMinutes: Int, energyLevel: String = "High", connectedSource: String = "Manual") {
         viewModelScope.launch(Dispatchers.IO) {
-            repository.addActivity(
-                TimeActivityEntity(
-                    title = title,
-                    activityType = activityType,
-                    durationMinutes = durationMinutes,
-                    energyLevel = energyLevel,
-                    connectedSource = connectedSource,
-                    timestamp = System.currentTimeMillis()
+            try {
+                repository.addActivity(
+                    TimeActivityEntity(
+                        title = title,
+                        activityType = activityType,
+                        durationMinutes = durationMinutes,
+                        energyLevel = energyLevel,
+                        connectedSource = connectedSource,
+                        timestamp = System.currentTimeMillis()
+                    )
                 )
-            )
-            runPatternScan()
+                runPatternScan()
+            } catch (e: Exception) {
+                android.util.Log.w("LumaViewModel", "addActivity failed: ${e.message}")
+                postEvent(saveFailed(e))
+            }
         }
     }
 
@@ -362,85 +432,178 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
         confidencePercent: Int
     ) {
         viewModelScope.launch(Dispatchers.IO) {
-            repository.addDecision(
-                DecisionEntity(
-                    decisionText = decisionText,
-                    contextText = contextText,
-                    whatIKnow = whatIKnow,
-                    whatIDontKnow = whatIDontKnow,
-                    expectedOutcome = expectedOutcome,
-                    confidencePercent = confidencePercent,
-                    timestamp = System.currentTimeMillis(),
-                    isResolved = false
+            try {
+                repository.addDecision(
+                    DecisionEntity(
+                        decisionText = decisionText,
+                        contextText = contextText,
+                        whatIKnow = whatIKnow,
+                        whatIDontKnow = whatIDontKnow,
+                        expectedOutcome = expectedOutcome,
+                        confidencePercent = confidencePercent,
+                        timestamp = System.currentTimeMillis(),
+                        isResolved = false
+                    )
                 )
-            )
+            } catch (e: Exception) {
+                android.util.Log.w("LumaViewModel", "addDecision failed: ${e.message}")
+                postEvent(saveFailed(e))
+            }
         }
     }
 
     fun resolveDecision(id: Long, actualOutcome: String, reflectionText: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            val current = decisions.value.find { it.id == id } ?: return@launch
-            repository.updateDecision(
-                current.copy(
-                    actualOutcome = actualOutcome,
-                    reflectionText = reflectionText,
-                    isResolved = true
+            try {
+                val current = decisions.value.find { it.id == id } ?: return@launch
+                repository.updateDecision(
+                    current.copy(
+                        actualOutcome = actualOutcome,
+                        reflectionText = reflectionText,
+                        isResolved = true
+                    )
                 )
-            )
+            } catch (e: Exception) {
+                android.util.Log.w("LumaViewModel", "resolveDecision failed: ${e.message}")
+                postEvent(saveFailed(e))
+            }
         }
     }
 
     fun addGoal(title: String, targetAmount: Double, category: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            repository.addGoal(
-                GoalEntity(
-                    title = title,
-                    targetAmount = targetAmount,
-                    currentAmount = 0.0,
-                    category = category,
-                    targetDate = System.currentTimeMillis() + 90L * 24 * 3600 * 1000
+            try {
+                repository.addGoal(
+                    GoalEntity(
+                        title = title,
+                        targetAmount = targetAmount,
+                        currentAmount = 0.0,
+                        category = category,
+                        targetDate = System.currentTimeMillis() + 90L * 24 * 3600 * 1000
+                    )
                 )
-            )
+            } catch (e: Exception) {
+                android.util.Log.w("LumaViewModel", "addGoal failed: ${e.message}")
+                postEvent(saveFailed(e))
+            }
         }
     }
 
     fun contributeToGoal(goalId: Long, amount: Double) {
         viewModelScope.launch(Dispatchers.IO) {
-            val g = goals.value.find { it.id == goalId } ?: return@launch
-            val updated = g.copy(
-                currentAmount = (g.currentAmount + amount).coerceAtMost(g.targetAmount),
-                isCompleted = (g.currentAmount + amount) >= g.targetAmount
-            )
-            repository.updateGoal(updated)
+            try {
+                val g = goals.value.find { it.id == goalId } ?: return@launch
+                val updated = g.copy(
+                    currentAmount = (g.currentAmount + amount).coerceAtMost(g.targetAmount),
+                    isCompleted = (g.currentAmount + amount) >= g.targetAmount
+                )
+                repository.updateGoal(updated)
+            } catch (e: Exception) {
+                android.util.Log.w("LumaViewModel", "contributeToGoal failed: ${e.message}")
+                postEvent(saveFailed(e))
+            }
         }
     }
 
     fun dismissInsight(id: Long) {
         viewModelScope.launch(Dispatchers.IO) {
-            repository.dismissInsight(id)
+            try {
+                repository.dismissInsight(id)
+            } catch (e: Exception) {
+                android.util.Log.w("LumaViewModel", "dismissInsight failed: ${e.message}")
+                postEvent(saveFailed(e))
+            }
         }
     }
 
     fun saveInsight(id: Long) {
         viewModelScope.launch(Dispatchers.IO) {
-            repository.saveInsight(id)
+            try {
+                repository.saveInsight(id)
+            } catch (e: Exception) {
+                android.util.Log.w("LumaViewModel", "saveInsight failed: ${e.message}")
+                postEvent(saveFailed(e))
+            }
         }
     }
 
     fun correctInsight(id: Long, note: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            repository.correctInsight(id, note)
+            try {
+                repository.correctInsight(id, note)
+            } catch (e: Exception) {
+                android.util.Log.w("LumaViewModel", "correctInsight failed: ${e.message}")
+                postEvent(saveFailed(e))
+            }
         }
+    }
+
+    /** Runtime permission each device-backed conduit requires, if any. */
+    private fun requiredPermissionFor(sourceId: String): String? = when (sourceId) {
+        "calendar" -> Manifest.permission.READ_CALENDAR
+        "sms_expenses" -> Manifest.permission.READ_SMS
+        else -> null
     }
 
     fun toggleSource(source: ConnectedSourceEntity) {
         viewModelScope.launch(Dispatchers.IO) {
-            repository.updateSource(
-                source.copy(
-                    isConnected = !source.isConnected,
-                    lastSyncTimestamp = System.currentTimeMillis()
+            try {
+                val turningOn = !source.isConnected
+                if (turningOn) {
+                    val permission = requiredPermissionFor(source.sourceId)
+                    if (permission != null && !hasRuntimePermission(permission)) {
+                        // Never mark a source connected without its permission —
+                        // the Hub would claim access it does not have.
+                        postEvent("${source.displayName} needs access granted in Settings before it can connect.")
+                        return@launch
+                    }
+                }
+                repository.updateSource(
+                    source.copy(
+                        isConnected = turningOn,
+                        lastSyncTimestamp = System.currentTimeMillis()
+                    )
                 )
-            )
+            } catch (e: Exception) {
+                android.util.Log.w("LumaViewModel", "toggleSource failed: ${e.message}")
+                postEvent(saveFailed(e))
+            }
+        }
+    }
+
+    /**
+     * Removes every row this source imported (matched by its externalId prefix)
+     * and resets the conduit's connection/count state. Returns
+     * (expensesDeleted, activitiesDeleted).
+     */
+    suspend fun deleteImportedSignals(sourceId: String): Pair<Int, Int> {
+        return try {
+            var expensesDeleted = 0
+            var activitiesDeleted = 0
+            when (sourceId) {
+                "calendar" -> activitiesDeleted = dao.deleteTimeActivitiesByExternalIdPrefix(CALENDAR_EXTERNAL_PREFIX)
+                "sms_expenses" -> {
+                    expensesDeleted = dao.deleteExpensesByExternalIdPrefix(SMS_EXTERNAL_PREFIX)
+                    for (legacy in LEGACY_SMS_EXTERNAL_PREFIXES) {
+                        expensesDeleted += dao.deleteExpensesByExternalIdPrefix(legacy)
+                    }
+                }
+            }
+            val src = sources.value.find { it.sourceId == sourceId }
+            if (src != null) {
+                repository.updateSource(
+                    src.copy(
+                        isConnected = false,
+                        itemCount = 0,
+                        lastSyncTimestamp = System.currentTimeMillis()
+                    )
+                )
+            }
+            expensesDeleted to activitiesDeleted
+        } catch (e: Exception) {
+            android.util.Log.w("LumaViewModel", "deleteImportedSignals failed: ${e.message}")
+            postEvent(saveFailed(e))
+            0 to 0
         }
     }
 
@@ -450,22 +613,33 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun ingestBankSms(smsText: String, onResult: (Boolean, String) -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
-            val result = SignalIngestionEngine.parseBankSms(smsText)
+            // Paste-in path: the paste time is the authoritative fallback when
+            // the message body carries no date of its own.
+            val result = SignalIngestionEngine.parseBankSms(smsText, System.currentTimeMillis())
             if (result.success && result.item != null) {
-                repository.addExpense(result.item)
-                // Increment item count on sms source
-                val src = sources.value.find { it.sourceId == "sms_expenses" }
-                if (src != null) {
-                    repository.updateSource(
-                        src.copy(
-                            itemCount = src.itemCount + 1,
-                            lastSyncTimestamp = System.currentTimeMillis()
+                try {
+                    repository.addExpense(result.item)
+                    // Increment item count on sms source
+                    val src = sources.value.find { it.sourceId == "sms_expenses" }
+                    if (src != null) {
+                        repository.updateSource(
+                            src.copy(
+                                itemCount = src.itemCount + 1,
+                                lastSyncTimestamp = System.currentTimeMillis()
+                            )
                         )
-                    )
-                }
-                runPatternScan()
-                viewModelScope.launch(Dispatchers.Main) {
-                    onResult(true, result.summary)
+                    }
+                    runPatternScan()
+                    viewModelScope.launch(Dispatchers.Main) {
+                        onResult(true, result.summary)
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.w("LumaViewModel", "ingestBankSms failed: ${e.message}")
+                    val message = saveFailed(e)
+                    postEvent(message)
+                    viewModelScope.launch(Dispatchers.Main) {
+                        onResult(false, message)
+                    }
                 }
             } else {
                 viewModelScope.launch(Dispatchers.Main) {
@@ -484,19 +658,28 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             val result = SignalIngestionEngine.parseCalendarEvent(title, durationMinutes, calendarName)
             if (result.success && result.item != null) {
-                repository.addActivity(result.item)
-                val src = sources.value.find { it.sourceId == "calendar" }
-                if (src != null) {
-                    repository.updateSource(
-                        src.copy(
-                            itemCount = src.itemCount + 1,
-                            lastSyncTimestamp = System.currentTimeMillis()
+                try {
+                    repository.addActivity(result.item)
+                    val src = sources.value.find { it.sourceId == "calendar" }
+                    if (src != null) {
+                        repository.updateSource(
+                            src.copy(
+                                itemCount = src.itemCount + 1,
+                                lastSyncTimestamp = System.currentTimeMillis()
+                            )
                         )
-                    )
-                }
-                runPatternScan()
-                viewModelScope.launch(Dispatchers.Main) {
-                    onResult(true, result.summary)
+                    }
+                    runPatternScan()
+                    viewModelScope.launch(Dispatchers.Main) {
+                        onResult(true, result.summary)
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.w("LumaViewModel", "ingestCalendarEvent failed: ${e.message}")
+                    val message = saveFailed(e)
+                    postEvent(message)
+                    viewModelScope.launch(Dispatchers.Main) {
+                        onResult(false, message)
+                    }
                 }
             } else {
                 viewModelScope.launch(Dispatchers.Main) {
@@ -516,20 +699,29 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             val result = SignalIngestionEngine.parseWorkCollaborationSignal(platform, title, durationMinutes, isMeeting)
             if (result.success && result.item != null) {
-                repository.addActivity(result.item)
-                val srcId = if (platform.contains("teams", ignoreCase = true)) "teams" else "slack"
-                val src = sources.value.find { it.sourceId == srcId }
-                if (src != null) {
-                    repository.updateSource(
-                        src.copy(
-                            itemCount = src.itemCount + 1,
-                            lastSyncTimestamp = System.currentTimeMillis()
+                try {
+                    repository.addActivity(result.item)
+                    val srcId = if (platform.contains("teams", ignoreCase = true)) "teams" else "slack"
+                    val src = sources.value.find { it.sourceId == srcId }
+                    if (src != null) {
+                        repository.updateSource(
+                            src.copy(
+                                itemCount = src.itemCount + 1,
+                                lastSyncTimestamp = System.currentTimeMillis()
+                            )
                         )
-                    )
-                }
-                runPatternScan()
-                viewModelScope.launch(Dispatchers.Main) {
-                    onResult(true, result.summary)
+                    }
+                    runPatternScan()
+                    viewModelScope.launch(Dispatchers.Main) {
+                        onResult(true, result.summary)
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.w("LumaViewModel", "ingestWorkSignal failed: ${e.message}")
+                    val message = saveFailed(e)
+                    postEvent(message)
+                    viewModelScope.launch(Dispatchers.Main) {
+                        onResult(false, message)
+                    }
                 }
             } else {
                 viewModelScope.launch(Dispatchers.Main) {
@@ -548,22 +740,31 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             val result = SignalIngestionEngine.parseNoteMarkdown(title, content, sourceApp)
             if (result.success && result.item != null) {
-                repository.addThought(result.item.thought)
-                result.item.extractedDecision?.let { decision ->
-                    repository.addDecision(decision)
-                }
-                val src = sources.value.find { it.sourceId == "notes_app" }
-                if (src != null) {
-                    repository.updateSource(
-                        src.copy(
-                            itemCount = src.itemCount + 1,
-                            lastSyncTimestamp = System.currentTimeMillis()
+                try {
+                    repository.addThought(result.item.thought)
+                    result.item.extractedDecision?.let { decision ->
+                        repository.addDecision(decision)
+                    }
+                    val src = sources.value.find { it.sourceId == "notes_app" }
+                    if (src != null) {
+                        repository.updateSource(
+                            src.copy(
+                                itemCount = src.itemCount + 1,
+                                lastSyncTimestamp = System.currentTimeMillis()
+                            )
                         )
-                    )
-                }
-                runPatternScan()
-                viewModelScope.launch(Dispatchers.Main) {
-                    onResult(true, result.summary)
+                    }
+                    runPatternScan()
+                    viewModelScope.launch(Dispatchers.Main) {
+                        onResult(true, result.summary)
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.w("LumaViewModel", "ingestNote failed: ${e.message}")
+                    val message = saveFailed(e)
+                    postEvent(message)
+                    viewModelScope.launch(Dispatchers.Main) {
+                        onResult(false, message)
+                    }
                 }
             } else {
                 viewModelScope.launch(Dispatchers.Main) {
@@ -582,80 +783,142 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * Reads the real device calendar (30 days back → 30 days forward) into the
-     * Time lens. Returns the number of newly imported events.
-     * No-op returning 0 when READ_CALENDAR is not granted.
+     * Time lens. Returns the number of newly imported events. No-op returning
+     * 0 when READ_CALENDAR is not granted; a revoked permission or provider
+     * failure emits an honest message and returns 0 instead of crashing.
      */
     suspend fun syncDeviceCalendar(): Int {
         if (!hasRuntimePermission(Manifest.permission.READ_CALENDAR)) return 0
 
-        val existingMarkers = (dao.getAllActivities().firstOrNull() ?: emptyList()).map { it.connectedSource }.toSet()
-        val imported = DeviceCalendarReader.read(getApplication<Application>().contentResolver, existingMarkers)
-        if (imported.isNotEmpty()) dao.insertAllActivities(imported)
-
-        sources.value.find { it.sourceId == "calendar" }?.let { src ->
-            repository.updateSource(
-                src.copy(
-                    itemCount = src.itemCount + imported.size,
-                    lastSyncTimestamp = System.currentTimeMillis()
-                )
+        return try {
+            // Dedupe happens per row against the unique externalId index —
+            // no full-table marker snapshot, so concurrent scans can't race.
+            val scan = DeviceCalendarReader.read(
+                getApplication<Application>().contentResolver,
+                existingMarkers = emptySet()
             )
+            scan.error?.let { postEvent(it); return 0 }
+
+            var imported = 0
+            for (event in scan.events) {
+                val externalId = event.externalId ?: continue
+                if (dao.existsActivityByExternalId(externalId)) continue
+                if (dao.insertActivityIfNew(event) != -1L) imported++
+            }
+
+            if (imported > 0) {
+                sources.value.find { it.sourceId == "calendar" }?.let { src ->
+                    repository.updateSource(
+                        src.copy(
+                            itemCount = src.itemCount + imported,
+                            lastSyncTimestamp = System.currentTimeMillis()
+                        )
+                    )
+                }
+            }
+            imported
+        } catch (e: SecurityException) {
+            android.util.Log.w("LumaViewModel", "syncDeviceCalendar denied: ${e.message}")
+            postEvent("Calendar access was revoked — grant it again in Settings.")
+            0
+        } catch (e: Exception) {
+            android.util.Log.w("LumaViewModel", "syncDeviceCalendar failed: ${e.message}")
+            postEvent("Calendar sync failed — ${e.message ?: "unexpected error"}")
+            0
         }
-        return imported.size
     }
 
     /**
      * Reads the real SMS inbox (last 90 days), parses bank alerts through
      * [SignalIngestionEngine.parseBankSms], and imports only new transactions.
-     * Returns (parsed, imported). No-op 0/0 when READ_SMS is not granted.
+     * Returns (parsed, imported). No-op 0/0 when READ_SMS is not granted; a
+     * revoked permission or provider failure emits an honest message and
+     * returns 0/0 instead of crashing.
      */
     suspend fun scanDeviceSms(): Pair<Int, Int> {
         if (!hasRuntimePermission(Manifest.permission.READ_SMS)) return 0 to 0
 
-        val existingMarkers = (dao.getAllExpenses().firstOrNull() ?: emptyList()).map { it.connectedSource }.toSet()
-        val scan = DeviceSmsReader.read(getApplication<Application>().contentResolver, existingMarkers)
-        if (scan.imported.isNotEmpty()) dao.insertAllExpenses(scan.imported)
-
-        sources.value.find { it.sourceId == "sms_expenses" }?.let { src ->
-            repository.updateSource(
-                src.copy(
-                    itemCount = src.itemCount + scan.imported.size,
-                    lastSyncTimestamp = System.currentTimeMillis()
-                )
+        return try {
+            // Dedupe happens per row against the unique externalId index —
+            // no full-table marker snapshot, so concurrent scans can't race.
+            val scan = DeviceSmsReader.read(
+                getApplication<Application>().contentResolver,
+                existingMarkers = emptySet()
             )
+            scan.error?.let { postEvent(it); return 0 to 0 }
+
+            var imported = 0
+            for (entity in scan.imported) {
+                val externalId = entity.externalId ?: continue
+                if (dao.existsExpenseByExternalId(externalId)) continue
+                if (dao.insertExpenseIfNew(entity) != -1L) imported++
+            }
+
+            if (imported > 0) {
+                sources.value.find { it.sourceId == "sms_expenses" }?.let { src ->
+                    repository.updateSource(
+                        src.copy(
+                            itemCount = src.itemCount + imported,
+                            lastSyncTimestamp = System.currentTimeMillis()
+                        )
+                    )
+                }
+            }
+            scan.parsedCount to imported
+        } catch (e: SecurityException) {
+            android.util.Log.w("LumaViewModel", "scanDeviceSms denied: ${e.message}")
+            postEvent("Message access was revoked — grant it again in Settings.")
+            0 to 0
+        } catch (e: Exception) {
+            android.util.Log.w("LumaViewModel", "scanDeviceSms failed: ${e.message}")
+            postEvent("Message scan failed — ${e.message ?: "unexpected error"}")
+            0 to 0
         }
-        return scan.parsedCount to scan.imported.size
     }
 
     /**
      * UI-facing coroutine wrapper: runs the real device scan when permission is
-     * held and reports the imported count plus an honest summary.
+     * held and reports the imported count plus an honest summary through the
+     * callback (failures also surface as one-shot events).
      */
     fun scanDeviceSource(sourceId: String, onResult: (Int, String) -> Unit = { _, _ -> }) {
         viewModelScope.launch(Dispatchers.IO) {
-            val (imported, summary) = when (sourceId) {
-                "calendar" -> if (hasRuntimePermission(Manifest.permission.READ_CALENDAR)) {
-                    val count = syncDeviceCalendar()
-                    count to if (count > 0) {
-                        "$count calendar block${plural(count)} imported into Time."
+            val (imported, summary) = try {
+                when (sourceId) {
+                    "calendar" -> if (hasRuntimePermission(Manifest.permission.READ_CALENDAR)) {
+                        val count = syncDeviceCalendar()
+                        count to if (count > 0) {
+                            "$count calendar block${plural(count)} imported into Time."
+                        } else {
+                            "Calendar is already current · nothing new in this window."
+                        }
                     } else {
-                        "Calendar is already current · nothing new in this window."
+                        0 to "Calendar access is off — grant it to read your schedule."
                     }
-                } else {
-                    0 to "Calendar access is off — grant it to read your schedule."
-                }
 
-                "sms_expenses" -> if (hasRuntimePermission(Manifest.permission.READ_SMS)) {
-                    val (parsed, count) = scanDeviceSms()
-                    count to when {
-                        count > 0 -> "$count new transaction${plural(count)} logged · $parsed bank alerts matched."
-                        parsed > 0 -> "No new transactions · $parsed alerts already logged."
-                        else -> "No bank messages found in the last 90 days."
+                    "sms_expenses" -> if (hasRuntimePermission(Manifest.permission.READ_SMS)) {
+                        val (parsed, count) = scanDeviceSms()
+                        count to when {
+                            count > 0 -> "$count new transaction${plural(count)} logged · $parsed bank alerts matched."
+                            parsed > 0 -> "No new transactions · $parsed alerts already logged."
+                            else -> "No bank messages found in the last 90 days."
+                        }
+                    } else {
+                        0 to "Message access is off — grant it to read bank alerts."
                     }
-                } else {
-                    0 to "Message access is off — grant it to read bank alerts."
-                }
 
-                else -> 0 to "Nothing to scan for this conduit."
+                    else -> 0 to "Nothing to scan for this conduit."
+                }
+            } catch (e: SecurityException) {
+                android.util.Log.w("LumaViewModel", "scanDeviceSource denied: ${e.message}")
+                val message = "Access was revoked — grant it again in Settings."
+                postEvent(message)
+                0 to message
+            } catch (e: Exception) {
+                android.util.Log.w("LumaViewModel", "scanDeviceSource failed: ${e.message}")
+                val message = "Scan failed — ${e.message ?: "unexpected error"}"
+                postEvent(message)
+                0 to message
             }
             runPatternScan()
             viewModelScope.launch(Dispatchers.Main) { onResult(imported, summary) }
@@ -664,29 +927,34 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun plural(count: Int): String = if (count == 1) "" else "s"
 
-    fun syncAllSources(onComplete: () -> Unit = {}) {
+    /**
+     * Runs every connected conduit that can actually be read. Sources whose
+     * runtime permission is missing are skipped and counted, never stamped as
+     * freshly synced — the caller reports how many were skipped.
+     */
+    fun syncAllSources(onComplete: (syncedCount: Int, skippedCount: Int) -> Unit = { _, _ -> }) {
         viewModelScope.launch(Dispatchers.IO) {
+            var syncedCount = 0
+            var skippedCount = 0
             for (src in sources.value) {
                 if (!src.isConnected) continue
+                val permission = requiredPermissionFor(src.sourceId)
+                if (permission != null && !hasRuntimePermission(permission)) {
+                    // No permission means no data was read; never write a fresh
+                    // sync timestamp for a conduit we cannot actually read.
+                    skippedCount++
+                    continue
+                }
                 when (src.sourceId) {
-                    "calendar" -> if (hasRuntimePermission(Manifest.permission.READ_CALENDAR)) {
-                        syncDeviceCalendar()
-                    } else {
-                        markSourceSynced(src)
-                    }
-
-                    "sms_expenses" -> if (hasRuntimePermission(Manifest.permission.READ_SMS)) {
-                        scanDeviceSms()
-                    } else {
-                        markSourceSynced(src)
-                    }
-
+                    "calendar" -> syncDeviceCalendar()
+                    "sms_expenses" -> scanDeviceSms()
                     else -> markSourceSynced(src)
                 }
+                syncedCount++
             }
             runPatternScan()
             viewModelScope.launch(Dispatchers.Main) {
-                onComplete()
+                onComplete(syncedCount, skippedCount)
             }
         }
     }
@@ -720,16 +988,26 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Marks a conduit synced without inventing activity (Teams/Slack/Notes have no readable OS API). */
     private suspend fun markSourceSynced(src: ConnectedSourceEntity) {
-        repository.updateSource(
-            src.copy(
-                lastSyncTimestamp = System.currentTimeMillis()
+        try {
+            repository.updateSource(
+                src.copy(
+                    lastSyncTimestamp = System.currentTimeMillis()
+                )
             )
-        )
+        } catch (e: Exception) {
+            android.util.Log.w("LumaViewModel", "markSourceSynced failed: ${e.message}")
+            postEvent(saveFailed(e))
+        }
     }
 
     fun addChapter(chapter: LifeChapterEntity) {
         viewModelScope.launch(Dispatchers.IO) {
-            repository.addChapter(chapter)
+            try {
+                repository.addChapter(chapter)
+            } catch (e: Exception) {
+                android.util.Log.w("LumaViewModel", "addChapter failed: ${e.message}")
+                postEvent(saveFailed(e))
+            }
         }
     }
 
@@ -742,6 +1020,17 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun runPatternScan() {
         viewModelScope.launch(Dispatchers.IO) {
+            try {
+                runPatternScanUnsafe()
+            } catch (e: Exception) {
+                android.util.Log.w("LumaViewModel", "runPatternScan failed: ${e.message}")
+                postEvent(saveFailed(e))
+            }
+        }
+    }
+
+    private suspend fun runPatternScanUnsafe() {
+        run {
             val exps = expenses.value
             val acts = activities.value
             val thts = thoughts.value
@@ -800,12 +1089,12 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
                     repository.addInsight(
                         PatternInsightEntity(
                             title = "Milestone Pacing: ${goal.title}",
-                            observation = "Goal of ₹${goal.targetAmount.toInt()} is at ₹${goal.currentAmount.toInt()} ($progressPct% completed).",
+                            observation = "Goal of ${LumaFormatUtils.formatRupees(goal.targetAmount)} is at ${LumaFormatUtils.formatRupees(goal.currentAmount)} ($progressPct% completed).",
                             pattern = "Capital trajectory active toward milestone target.",
                             interpretation = "Steady savings cadence maintains progress within targeted runway window.",
                             optionalAction = "Check your current savings rate in the Money lens.",
                             domain = "Money",
-                            evidenceSummary = "${goal.title} · ₹${goal.currentAmount.toInt()}/₹${goal.targetAmount.toInt()}"
+                            evidenceSummary = "${goal.title} · ${LumaFormatUtils.formatRupees(goal.currentAmount)}/${LumaFormatUtils.formatRupees(goal.targetAmount)}"
                         )
                     )
                 }
@@ -833,14 +1122,19 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
             )
 
             var newPatternsCount = 0
-            if (result.isSuccess) {
-                result.patterns.forEach { extracted ->
-                    val existing = insights.value.find { it.title.equals(extracted.title, ignoreCase = true) }
-                    if (existing == null) {
-                        repository.addInsight(extracted.toPatternInsightEntity())
-                        newPatternsCount++
+            try {
+                if (result.isSuccess) {
+                    result.patterns.forEach { extracted ->
+                        val existing = insights.value.find { it.title.equals(extracted.title, ignoreCase = true) }
+                        if (existing == null) {
+                            repository.addInsight(extracted.toPatternInsightEntity())
+                            newPatternsCount++
+                        }
                     }
                 }
+            } catch (e: Exception) {
+                android.util.Log.w("LumaViewModel", "analyzePatternsWithGemini save failed: ${e.message}")
+                postEvent(saveFailed(e))
             }
 
             viewModelScope.launch(Dispatchers.Main) {
@@ -860,46 +1154,63 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             val result = geminiService.parseNaturalLanguageInput(rawText)
             if (result.isSuccess) {
-                when (result.primaryCategory) {
-                    InputCategory.EXPENSE -> {
-                        val entity = result.toExpenseEntity()
-                        if (entity != null) {
-                            repository.addExpense(entity)
-                            runPatternScan()
-                            viewModelScope.launch(Dispatchers.Main) {
-                                onComplete(
-                                    true,
-                                    InputCategory.EXPENSE,
-                                    "Filed Expense: ₹${String.format(Locale("en", "IN"), "%.2f", entity.amount)} (${entity.category})"
-                                )
+                try {
+                    when (result.primaryCategory) {
+                        InputCategory.EXPENSE -> {
+                            val entity = result.toExpenseEntity()
+                            if (entity != null) {
+                                repository.addExpense(entity)
+                                runPatternScan()
+                                viewModelScope.launch(Dispatchers.Main) {
+                                    onComplete(
+                                        true,
+                                        InputCategory.EXPENSE,
+                                        "Filed Expense: ${LumaFormatUtils.formatRupees(entity.amount)} (${entity.category})"
+                                    )
+                                }
+                            }
+                        }
+                        InputCategory.REFLECTION -> {
+                            val entity = result.toThoughtEntity()
+                            if (entity != null) {
+                                repository.addThought(entity)
+                                viewModelScope.launch(Dispatchers.Main) {
+                                    onComplete(
+                                        true,
+                                        InputCategory.REFLECTION,
+                                        "Filed Reflection to Mind Journal"
+                                    )
+                                }
+                            }
+                        }
+                        InputCategory.GOAL -> {
+                            val entity = result.toGoalEntity()
+                            if (entity != null) {
+                                repository.addGoal(entity)
+                                viewModelScope.launch(Dispatchers.Main) {
+                                    onComplete(
+                                        true,
+                                        InputCategory.GOAL,
+                                        "Saved Goal: ${entity.title}"
+                                    )
+                                }
+                            } else {
+                                viewModelScope.launch(Dispatchers.Main) {
+                                    onComplete(
+                                        false,
+                                        InputCategory.GOAL,
+                                        "Couldn't read a target amount for the goal — tell me the amount to save toward"
+                                    )
+                                }
                             }
                         }
                     }
-                    InputCategory.REFLECTION -> {
-                        val entity = result.toThoughtEntity()
-                        if (entity != null) {
-                            repository.addThought(entity)
-                            viewModelScope.launch(Dispatchers.Main) {
-                                onComplete(
-                                    true,
-                                    InputCategory.REFLECTION,
-                                    "Filed Reflection to Mind Journal"
-                                )
-                            }
-                        }
-                    }
-                    InputCategory.GOAL -> {
-                        val entity = result.toGoalEntity()
-                        if (entity != null) {
-                            repository.addGoal(entity)
-                            viewModelScope.launch(Dispatchers.Main) {
-                                onComplete(
-                                    true,
-                                    InputCategory.GOAL,
-                                    "Saved Goal: ${entity.title}"
-                                )
-                            }
-                        }
+                } catch (e: Exception) {
+                    android.util.Log.w("LumaViewModel", "parseAndFileNaturalLanguageInput failed: ${e.message}")
+                    val message = saveFailed(e)
+                    postEvent(message)
+                    viewModelScope.launch(Dispatchers.Main) {
+                        onComplete(false, result.primaryCategory, message)
                     }
                 }
             } else {
@@ -929,35 +1240,15 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
     private val ttsHelper = LumaTtsHelper(getApplication())
     private val agentEngine = LumaAgentEngine(geminiService)
 
-    val availableChatRoles = listOf(
-        GeminiChatRole(
-            id = "life_strategist",
-            title = "Life Strategist & Biographer",
-            subtitle = "Holistic counsel across time, money, and mind",
-            defaultModel = GeminiService.MODEL_FLASH,
-            systemInstruction = "You are Luma's Chief Life Strategist and personal biographer. You specialize in holistic reflection across money, time, mind, and personal habits. You listen deeply, ask insightful questions, and uncover blind spots with clarity and zero judgment."
-        ),
-        GeminiChatRole(
-            id = "deep_reasoner",
-            title = "Deep Reasoner & Executive Strategist",
-            subtitle = "Complex task decomposition, trade-offs & STEM",
-            defaultModel = GeminiService.MODEL_PRO,
-            systemInstruction = "You are an advanced cognitive strategist and decision analyst. You excel at complex decomposition, probability-weighted choices, root cause analysis, technical reasoning, and second-order impact evaluation."
-        ),
-        GeminiChatRole(
-            id = "fast_assistant",
-            title = "High-Velocity Assistant",
-            subtitle = "Ultra-rapid, concise and direct answers",
-            defaultModel = GeminiService.MODEL_FLASH_LITE,
-            systemInstruction = "You are a lightning-fast, concise assistant. You provide immediate, accurate, and actionable answers in 1-3 crisp sentences without hesitation or conversational preamble."
-        ),
-        GeminiChatRole(
-            id = "financial_architect",
-            title = "Capital & Wealth Mentor",
-            subtitle = "Runway discipline, asset allocation & spending velocity",
-            defaultModel = GeminiService.MODEL_FLASH,
-            systemInstruction = "You are a sovereign financial architect. You evaluate spending velocity, runway sustainability, opportunistic allocations, and conscious consumption with calm precision."
-        )
+    /**
+     * Luma's single generalist role. Exactly one agent across money, time, mind and life.
+     */
+    private val lumaRole = GeminiChatRole(
+        id = "luma",
+        title = "Luma Agent",
+        subtitle = "Money, time, mind and life",
+        defaultModel = GeminiService.MODEL_FLASH,
+        systemInstruction = "You are Luma, the user's single generalist agent for their personal operating system spanning money, time, mind and life. You reason clearly from first principles, decompose complex problems, weigh trade-offs, and consider second-order impact when a decision matters. You read and act on the user's real records with tools — querying, logging, updating, resolving, undoing and wiping — and you never invent numbers, dates or events; when data is missing or the ledger is empty, you say so plainly and ask for what you need. You are honest, warm and concise: prefer 1-3 crisp sentences, ask insightful questions, surface blind spots with zero judgment, and keep spending, runway and focus discipline honest."
     )
 
     // Multi-turn Chatbot State
@@ -972,29 +1263,17 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
     )
     val chatMessages: StateFlow<List<GeminiChatMessage>> = _chatMessages.asStateFlow()
 
-    private val _selectedChatModel = MutableStateFlow(GeminiService.MODEL_FLASH_LITE)
+    private val _selectedChatModel = MutableStateFlow(lumaRole.defaultModel)
     val selectedChatModel: StateFlow<String> = _selectedChatModel.asStateFlow()
 
-    private val _selectedRole = MutableStateFlow(availableChatRoles[0])
+    private val _selectedRole = MutableStateFlow(lumaRole)
     val selectedRole: StateFlow<GeminiChatRole> = _selectedRole.asStateFlow()
-
-    private val _customSystemInstruction = MutableStateFlow("")
-    val customSystemInstruction: StateFlow<String> = _customSystemInstruction.asStateFlow()
 
     private val _isChatGenerating = MutableStateFlow(false)
     val isChatGenerating: StateFlow<Boolean> = _isChatGenerating.asStateFlow()
 
     fun setChatModel(model: String) {
         _selectedChatModel.value = model
-    }
-
-    fun setChatRole(role: GeminiChatRole) {
-        _selectedRole.value = role
-        _selectedChatModel.value = role.defaultModel
-    }
-
-    fun setCustomSystemInstruction(instruction: String) {
-        _customSystemInstruction.value = instruction
     }
 
     fun sendChatMessage(text: String, isAudioInput: Boolean = false) {
@@ -1010,29 +1289,37 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
         _isChatGenerating.value = true
 
         viewModelScope.launch(Dispatchers.IO) {
-            val agentResponse = agentEngine.processAgentTurn(
-                userMessage = text.trim(),
-                conversationHistory = _chatMessages.value,
-                persona = _selectedRole.value,
-                dao = dao,
-                model = _selectedChatModel.value
-            )
+            try {
+                val agentResponse = agentEngine.processAgentTurn(
+                    userMessage = text.trim(),
+                    conversationHistory = _chatMessages.value,
+                    persona = _selectedRole.value,
+                    dao = dao,
+                    model = _selectedChatModel.value
+                )
 
-            val modelMessage = GeminiChatMessage(
-                role = "model",
-                text = agentResponse.finalText,
-                modelUsed = agentResponse.modelUsed,
-                actionsExecuted = agentResponse.actionsExecuted
-            )
+                val modelMessage = GeminiChatMessage(
+                    role = "model",
+                    text = agentResponse.finalText,
+                    modelUsed = agentResponse.modelUsed,
+                    actionsExecuted = agentResponse.actionsExecuted
+                )
 
-            if (agentResponse.actionsExecuted.isNotEmpty()) {
-                // If database mutations or queries occurred, trigger pattern scan
-                runPatternScan()
-            }
+                if (agentResponse.actionsExecuted.isNotEmpty()) {
+                    // If database mutations or queries occurred, trigger pattern scan
+                    runPatternScan()
+                }
 
-            viewModelScope.launch(Dispatchers.Main) {
-                _chatMessages.value = _chatMessages.value + modelMessage
-                _isChatGenerating.value = false
+                viewModelScope.launch(Dispatchers.Main) {
+                    _chatMessages.value = _chatMessages.value + modelMessage
+                    _isChatGenerating.value = false
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("LumaViewModel", "sendChatMessage failed: ${e.message}")
+                postEvent(saveFailed(e))
+                viewModelScope.launch(Dispatchers.Main) {
+                    _isChatGenerating.value = false
+                }
             }
         }
     }
@@ -1184,13 +1471,23 @@ class LumaViewModel(application: Application) : AndroidViewModel(application) {
         _isLiveVoiceThinking.value = true
 
         viewModelScope.launch(Dispatchers.IO) {
-            val spokenText = if (!customPromptFallback.isNullOrBlank()) {
-                customPromptFallback
-            } else if (audioResult != null && audioResult.bytes.isNotEmpty()) {
-                val transcribeRes = geminiService.transcribeAudio(audioResult.bytes, audioResult.mimeType)
-                if (transcribeRes.isSuccess && transcribeRes.text.isNotBlank()) transcribeRes.text else "Checked my daily rhythm and reflections."
-            } else {
-                "How is my week shaping up across work and spending?"
+            val spokenText = when {
+                !customPromptFallback.isNullOrBlank() -> customPromptFallback
+                audioResult == null || audioResult.bytes.isEmpty() -> {
+                    postEvent("Nothing was recorded — nothing sent.")
+                    viewModelScope.launch(Dispatchers.Main) { _isLiveVoiceThinking.value = false }
+                    return@launch
+                }
+                else -> {
+                    val transcribeRes = geminiService.transcribeAudio(audioResult.bytes, audioResult.mimeType)
+                    if (transcribeRes.isSuccess && transcribeRes.text.isNotBlank()) {
+                        transcribeRes.text
+                    } else {
+                        postEvent("Couldn't transcribe — check your connection and mic.")
+                        viewModelScope.launch(Dispatchers.Main) { _isLiveVoiceThinking.value = false }
+                        return@launch
+                    }
+                }
             }
 
             val userMsg = GeminiChatMessage(

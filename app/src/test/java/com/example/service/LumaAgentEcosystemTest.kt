@@ -24,13 +24,12 @@ import org.junit.Test
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * End-to-End Test Suite for Luma Multi-Agent Ecosystem and 6 Improvements:
+ * End-to-End Test Suite for the Luma Agent Ecosystem and 5 Improvements:
  * 1. Multi-Step & Parallel Tool Execution Loop
  * 2. Unified AgentService & LumaAgentEngine integration
  * 3. Offline coverage for Goals, Life Chapters, Income, and Deletions
- * 4. Agent-to-Agent Specialist Handoffs & Delegation
- * 5. Proactive Nudges & Decision Calibration Reminders
- * 6. Destructive Actions, Undo Stack, and Recovery
+ * 4. Proactive Nudges & Decision Calibration Reminders
+ * 5. Destructive Actions, Undo Stack, and Recovery
  */
 class LumaAgentEcosystemTest {
 
@@ -162,32 +161,7 @@ class LumaAgentEcosystemTest {
     }
 
     // =========================================================================
-    // 3. AGENT-TO-AGENT SPECIALIST DELEGATION TEST
-    // =========================================================================
-
-    @Test
-    fun testSpecialistConsultationDelegation() = runBlocking {
-        // Seed financial data
-        fakeDao.insertExpense(ExpenseEntity(amount = 200.0, category = "Food", timestamp = System.currentTimeMillis()))
-
-        val turn = agentEngine.processAgentTurn(
-            userMessage = "Consult financial architect about my food spending",
-            persona = GeminiChatRole(
-                id = "life_strategist",
-                title = "Life Strategist",
-                subtitle = "Holistic counsel",
-                defaultModel = GeminiService.MODEL_FLASH,
-                systemInstruction = "Life Strategist"
-            ),
-            dao = fakeDao
-        )
-
-        assertTrue(turn.actionsExecuted.any { it.toolName == "consult_specialist" })
-        assertTrue(turn.finalText.contains("Specialist Consultation"))
-    }
-
-    // =========================================================================
-    // 4. UNIFIED AGENTSERVICE & INMEMORYRUNNER TEST
+    // 3. UNIFIED AGENTSERVICE & INMEMORYRUNNER TEST
     // =========================================================================
 
     @Test
@@ -213,7 +187,7 @@ class LumaAgentEcosystemTest {
     }
 
     // =========================================================================
-    // 5. DECISION CALIBRATION & RESOLUTION TEST
+    // 4. DECISION CALIBRATION & RESOLUTION TEST
     // =========================================================================
 
     @Test
@@ -263,7 +237,12 @@ class FakeLumaDao : LumaDao {
     override fun getExpensesSince(sinceTimestamp: Long): Flow<List<ExpenseEntity>> = flowOf(expensesList.filter { it.timestamp >= sinceTimestamp })
     override fun getExpensesByCategory(category: String): Flow<List<ExpenseEntity>> = flowOf(expensesList.filter { it.category.equals(category, ignoreCase = true) })
     override fun searchExpenses(query: String): Flow<List<ExpenseEntity>> = flowOf(expensesList.filter { it.contextNote.contains(query, ignoreCase = true) })
-    override fun getTotalSpend(): Flow<Double> = flowOf(expensesList.sumOf { it.amount })
+    override fun searchExpensesRaw(escapedQuery: String): Flow<List<ExpenseEntity>> = flowOf(expensesList.filter { it.contextNote.contains(escapedQuery, ignoreCase = true) })
+    override suspend fun insertExpenseIfNew(expense: ExpenseEntity): Long {
+        val duplicate = expense.externalId != null && expensesList.any { it.externalId == expense.externalId }
+        return if (duplicate) -1L else insertExpense(expense)
+    }
+    override suspend fun existsExpenseByExternalId(externalId: String): Boolean = expensesList.any { it.externalId == externalId }
     override suspend fun updateExpense(expense: ExpenseEntity) {
         expensesList.removeIf { it.id == expense.id }
         expensesList.add(expense)
@@ -293,6 +272,11 @@ class FakeLumaDao : LumaDao {
         activitiesList.add(activity.copy(id = id))
         return id
     }
+    override suspend fun insertActivityIfNew(activity: TimeActivityEntity): Long {
+        val duplicate = activity.externalId != null && activitiesList.any { it.externalId == activity.externalId }
+        return if (duplicate) -1L else insertActivity(activity)
+    }
+    override suspend fun existsActivityByExternalId(externalId: String): Boolean = activitiesList.any { it.externalId == externalId }
     override suspend fun insertAllActivities(activities: List<TimeActivityEntity>) { activitiesList.addAll(activities) }
     override suspend fun updateActivity(activity: TimeActivityEntity) {
         activitiesList.removeIf { it.id == activity.id }
@@ -308,6 +292,7 @@ class FakeLumaDao : LumaDao {
     override fun getRecentThoughts(limit: Int): Flow<List<ThoughtEntity>> = flowOf(thoughtsList.take(limit))
     override fun getThoughtsSince(sinceTimestamp: Long): Flow<List<ThoughtEntity>> = flowOf(thoughtsList.filter { it.timestamp >= sinceTimestamp })
     override fun searchThoughts(query: String): Flow<List<ThoughtEntity>> = flowOf(thoughtsList.filter { it.content.contains(query, ignoreCase = true) })
+    override fun searchThoughtsRaw(escapedQuery: String): Flow<List<ThoughtEntity>> = flowOf(thoughtsList.filter { it.content.contains(escapedQuery, ignoreCase = true) })
     override fun getThoughtsByType(type: String): Flow<List<ThoughtEntity>> = flowOf(thoughtsList.filter { it.thoughtType.equals(type, ignoreCase = true) })
     override suspend fun insertThought(thought: ThoughtEntity): Long {
         val id = if (thought.id == 0L) idCounter.incrementAndGet() else thought.id
@@ -406,6 +391,7 @@ class FakeLumaDao : LumaDao {
 
     override fun getAllSources(): Flow<List<ConnectedSourceEntity>> = flowOf(sourcesList)
     override suspend fun insertAllSources(sources: List<ConnectedSourceEntity>) { sourcesList.addAll(sources) }
+    override suspend fun clearAllSources() { sourcesList.clear() }
     override suspend fun updateSource(source: ConnectedSourceEntity) {
         sourcesList.removeIf { it.sourceId == source.sourceId }
         sourcesList.add(source)
@@ -438,4 +424,16 @@ class FakeLumaDao : LumaDao {
     override suspend fun clearAllInsights() { insightsList.clear() }
     override suspend fun clearAllDailyPatterns() { dailyPatternsList.clear() }
     override suspend fun clearAllChapters() { chaptersList.clear() }
+
+    override suspend fun deleteExpensesByExternalIdPrefix(prefix: String): Int {
+        val before = expensesList.size
+        expensesList.removeIf { it.externalId?.startsWith(prefix) == true }
+        return before - expensesList.size
+    }
+
+    override suspend fun deleteTimeActivitiesByExternalIdPrefix(prefix: String): Int {
+        val before = activitiesList.size
+        activitiesList.removeIf { it.externalId?.startsWith(prefix) == true }
+        return before - activitiesList.size
+    }
 }

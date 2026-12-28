@@ -8,7 +8,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +27,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -53,12 +51,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -102,7 +100,7 @@ import kotlinx.coroutines.launch
  * The single agent surface for Luma.
  *
  * One ultramarine accent, Newsreader voice, mono ledger data and tool names,
- * hairline rules over boxed cards. Conversation, persona routing and voice
+ * hairline rules over boxed cards. Conversation, tool execution and voice
  * dictation all run through [LumaViewModel] backed by the LumaAgentEngine —
  * history is persistent for the session and every mutation lands on this device.
  */
@@ -114,15 +112,18 @@ fun LumaAgentDialog(
 ) {
     val context = LocalContext.current
 
-    val messages by viewModel.chatMessages.collectAsState()
-    val isGenerating by viewModel.isChatGenerating.collectAsState()
-    val selectedRole by viewModel.selectedRole.collectAsState()
-    val selectedModel by viewModel.selectedChatModel.collectAsState()
-    val isRecording by viewModel.isRecordingAudio.collectAsState()
-    val isTranscribing by viewModel.isTranscribing.collectAsState()
-    val amplitude by viewModel.recordingAmplitude.collectAsState()
+    val messages by viewModel.chatMessages.collectAsStateWithLifecycle()
+    val isGenerating by viewModel.isChatGenerating.collectAsStateWithLifecycle()
+    val selectedRole by viewModel.selectedRole.collectAsStateWithLifecycle()
+    val selectedModel by viewModel.selectedChatModel.collectAsStateWithLifecycle()
+    val isRecording by viewModel.isRecordingAudio.collectAsStateWithLifecycle()
+    val isTranscribing by viewModel.isTranscribing.collectAsStateWithLifecycle()
+    val amplitude by viewModel.recordingAmplitude.collectAsStateWithLifecycle()
 
     var inputText by remember { mutableStateOf("") }
+    var awaitingTranscription by remember { mutableStateOf(false) }
+    var transcriptionCallbackFired by remember { mutableStateOf(false) }
+    var transcriptionNotice by remember { mutableStateOf<String?>(null) }
     var hasMicPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(
@@ -155,6 +156,7 @@ fun LumaAgentDialog(
         if (trimmed.isEmpty() || isGenerating) return
         keyboardController?.hide()
         inputText = ""
+        transcriptionNotice = null
         viewModel.sendChatMessage(trimmed)
     }
 
@@ -164,20 +166,39 @@ fun LumaAgentDialog(
             return
         }
         if (isRecording) {
+            transcriptionNotice = null
+            transcriptionCallbackFired = false
+            awaitingTranscription = true
             viewModel.stopAndTranscribeAudio { text ->
+                // The callback only fires on a successful transcription; a failure is detected
+                // below and surfaced as an honest system line instead of fabricated text.
+                transcriptionCallbackFired = true
                 if (text.isNotBlank()) {
                     viewModel.sendChatMessage(text, isAudioInput = true)
                 }
             }
         } else {
+            transcriptionNotice = null
             viewModel.startAudioRecording()
         }
     }
 
+    // When transcription ends without the success callback, show an honest inline failure line.
+    LaunchedEffect(isTranscribing, isRecording) {
+        if (awaitingTranscription && !isRecording && !isTranscribing) {
+            awaitingTranscription = false
+            if (!transcriptionCallbackFired) {
+                transcriptionNotice = "Couldn't transcribe — check your connection and mic"
+            }
+        }
+    }
+
     LaunchedEffect(messages.size, isGenerating) {
-        if (messages.isNotEmpty()) {
-            val target = if (isGenerating) messages.size else messages.lastIndex
-            listState.animateScrollToItem(target)
+        // Always target the last index that actually exists (messages plus the optional
+        // generating row) — never an index beyond the end of the list.
+        val itemCount = messages.size + (if (isGenerating) 1 else 0)
+        if (itemCount > 0) {
+            listState.animateScrollToItem(itemCount - 1)
         }
     }
 
@@ -208,14 +229,6 @@ fun LumaAgentDialog(
             )
 
             Spacer(modifier = Modifier.height(12.dp))
-
-            PersonaTabs(
-                roles = viewModel.availableChatRoles,
-                selectedRoleId = selectedRole.id,
-                onSelect = { viewModel.setChatRole(it) }
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
             HorizontalDivider(color = LumaBorderSubtle)
 
             LazyColumn(
@@ -234,9 +247,15 @@ fun LumaAgentDialog(
                     }
                 }
 
+                transcriptionNotice?.let { notice ->
+                    item(key = "transcription_notice") {
+                        SystemNoticeLine(text = notice)
+                    }
+                }
+
                 if (isGenerating) {
                     item(key = "agent_generating") {
-                        GeneratingTurn(personaLabel = roleTabLabel(selectedRole))
+                        GeneratingTurn(agentLabel = "Luma")
                     }
                 }
             }
@@ -363,62 +382,6 @@ private fun AgentHeader(
             }
         }
     }
-}
-
-// =============================================================================
-// Persona routing (typographic tabs, not chips)
-// =============================================================================
-
-@Composable
-private fun PersonaTabs(
-    roles: List<GeminiChatRole>,
-    selectedRoleId: String,
-    onSelect: (GeminiChatRole) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        roles.forEach { role ->
-            val isSelected = role.id == selectedRoleId
-            Column(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .clickable { onSelect(role) }
-                    .padding(vertical = 4.dp)
-                    .testTag("dialog_persona_${role.id}"),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = roleTabLabel(role),
-                    style = TextStyle(
-                        fontFamily = EditorialSerifFontFamily,
-                        fontSize = 13.5.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (isSelected) LumaTextPrimary else LumaTextMuted
-                    ),
-                    maxLines = 1
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.dp)
-                        .background(if (isSelected) LumaCyan else Color.Transparent)
-                )
-            }
-        }
-    }
-}
-
-private fun roleTabLabel(role: GeminiChatRole): String = when (role.id) {
-    "life_strategist" -> "Life Strategist"
-    "deep_reasoner" -> "Deep Reasoner"
-    "fast_assistant" -> "Fast Assistant"
-    "financial_architect" -> "Capital Mentor"
-    else -> role.title
 }
 
 // =============================================================================
@@ -601,8 +564,51 @@ private fun ToolLedgerRow(action: AgentActionResult) {
     }
 }
 
+/**
+ * A quiet system line in the transcript (e.g. an honest transcription failure notice).
+ */
 @Composable
-private fun GeneratingTurn(personaLabel: String) {
+private fun SystemNoticeLine(text: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+    ) {
+        Box(
+            modifier = Modifier
+                .width(2.dp)
+                .fillMaxHeight()
+                .background(LumaAmber)
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "SYSTEM",
+                style = TextStyle(
+                    fontFamily = EditorialMonoFontFamily,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.2.sp,
+                    color = LumaAmber
+                )
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = text,
+                style = TextStyle(
+                    fontFamily = EditorialSansFontFamily,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    fontStyle = FontStyle.Italic,
+                    color = LumaTextMuted
+                )
+            )
+        }
+    }
+}
+
+@Composable
+private fun GeneratingTurn(agentLabel: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -623,7 +629,7 @@ private fun GeneratingTurn(personaLabel: String) {
             )
             Spacer(modifier = Modifier.width(9.dp))
             Text(
-                text = "$personaLabel is reading your records…",
+                text = "$agentLabel is reading your records…",
                 style = TextStyle(
                     fontFamily = EditorialSerifFontFamily,
                     fontSize = 13.5.sp,

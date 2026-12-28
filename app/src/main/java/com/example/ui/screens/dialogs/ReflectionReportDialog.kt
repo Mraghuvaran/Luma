@@ -58,6 +58,10 @@ import com.example.ui.theme.LumaTextSecondary
 import com.example.ui.theme.LumaViolet
 import com.example.ui.viewmodel.LumaUiState
 import com.example.ui.util.LumaFormatUtils
+import androidx.compose.runtime.remember
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Creative UI Pattern — Autonomous Reflection Report (Phase 8, §13)
@@ -74,27 +78,57 @@ fun ReflectionReportDialog(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val mirror = uiState.mirrorSummary
-    val totalSpent = uiState.expenses.filter { !it.isIncome }.sumOf { it.amount }
     val resolvedDecisions = uiState.decisions.filter { it.isResolved }
+
+    // All figures below derive from real state over an explicit 30-day window.
+    val monthLabel = remember { SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(Date()) }
+    val windowStart = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
+    val periodExpenses = uiState.expenses.filter { it.timestamp >= windowStart }
+    val totalSpent30 = periodExpenses.filter { !it.isIncome }.sumOf { it.amount }
+    val totalIncome30 = periodExpenses.filter { it.isIncome }.sumOf { it.amount }
+    val foodSpend30 = periodExpenses.filter { !it.isIncome && it.category.equals("Food", ignoreCase = true) }.sumOf { it.amount }
+    val topCategories = periodExpenses.filter { !it.isIncome }
+        .groupBy { it.category }
+        .mapValues { (_, rows) -> rows.sumOf { it.amount } }
+        .entries.sortedByDescending { it.value }
+        .take(2)
+    val periodActivities = uiState.activities.filter { it.timestamp >= windowStart }
+    val deepWorkMinutes = periodActivities.filter { it.activityType.equals("Deep Work", ignoreCase = true) }.sumOf { it.durationMinutes }
+    val deepWorkHours = deepWorkMinutes / 60
+    val meetingMinutes = periodActivities.filter { it.activityType.equals("Meeting", ignoreCase = true) }.sumOf { it.durationMinutes }
+    val totalMinutes = periodActivities.sumOf { it.durationMinutes }
+    val meetingPct = if (totalMinutes > 0) meetingMinutes * 100 / totalMinutes else 0
+    val workouts30 = periodActivities.count { it.activityType.equals("Workout", ignoreCase = true) }
+    val topTag = uiState.thoughts
+        .flatMap { it.tags.split(",") }
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
+        .groupingBy { it }
+        .eachCount()
+        .maxByOrNull { it.value }
+    val activeChapter = uiState.chapters.maxByOrNull { it.startDate }
+    val topCategoryLabel = topCategories.joinToString(", ") {
+        "${it.key} ${LumaFormatUtils.formatRupees(it.value)}"
+    }.ifBlank { "none recorded" }
 
     val reportText = buildString {
         appendLine("=== LUMA STATE OF LIFE REPORT ===")
-        appendLine("Period: March 2026 (30-Day Synthesis)")
-        appendLine("Data Sovereignty: 100% On-Device SQLite")
+        appendLine("Period: last 30 days (generated $monthLabel)")
+        appendLine("Storage: on-device SQLite")
         appendLine()
         appendLine("[MONEY DOMAIN]")
-        appendLine("• Outflow: ${LumaFormatUtils.formatRupees(totalSpent.toInt())}")
-        appendLine("• Inflow: ₹95,000")
-        appendLine("• Primary spend: Food (₹2,840/wk), Shopping (₹3,180/wk)")
+        appendLine("• Outflow: ${LumaFormatUtils.formatRupees(totalSpent30)}")
+        appendLine("• Inflow: ${LumaFormatUtils.formatRupees(totalIncome30)}")
+        appendLine("• Top categories: $topCategoryLabel")
         appendLine()
         appendLine("[TIME DOMAIN]")
-        appendLine("• Deep Work: 126 hours")
-        appendLine("• Meeting load: 68% clustered on Tue/Thu")
-        appendLine("• Physical Movement: 14 workouts")
+        appendLine("• Deep Work: $deepWorkHours hours")
+        appendLine("• Meeting load: $meetingPct% of logged time")
+        appendLine("• Workouts: $workouts30")
         appendLine()
         appendLine("[MIND & DECISIONS]")
-        appendLine("• Recurring Themes: Personal OS (4 mentions), Runway goals")
-        appendLine("• Decisions Calibrated: 84% accuracy")
+        appendLine("• Thoughts logged: ${uiState.thoughts.size}" + (topTag?.let { " · top tag: ${it.key} (${it.value})" } ?: ""))
+        appendLine("• Decisions: ${resolvedDecisions.size} of ${uiState.decisions.size} resolved")
         appendLine()
         appendLine("[SYNTHESIS]")
         appendLine("“${mirror.mirrorSynthesis}”")
@@ -221,10 +255,10 @@ fun ReflectionReportDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        PillarMetric("Capital", "₹38.4k", LumaCyan)
-                        PillarMetric("Deep Focus", "126h", LumaAmber)
-                        PillarMetric("Decisions", "84% Acc", LumaCoral)
-                        PillarMetric("Thoughts", "42 logs", LumaViolet)
+                        PillarMetric("Capital", LumaFormatUtils.formatRupees(totalSpent30), LumaCyan)
+                        PillarMetric("Deep Focus", "${deepWorkHours}h", LumaAmber)
+                        PillarMetric("Decisions", "${resolvedDecisions.size}/${uiState.decisions.size}", LumaCoral)
+                        PillarMetric("Thoughts", "${uiState.thoughts.size} logs", LumaViolet)
                     }
                 }
             }
@@ -235,7 +269,7 @@ fun ReflectionReportDialog(
             ReportSection(
                 title = "Cross-Domain Friction Analysis",
                 accent = LumaAmber,
-                body = "Meeting density on Tuesday & Thursday directly triggered 78% of food delivery orders. When deep work blocks exceed 3 hours in the morning, evening anxiety and thought fragmentation drop by 44%."
+                body = "Last 30 days: ${meetingMinutes / 60}h of meetings against ${deepWorkHours}h of deep work, with ${LumaFormatUtils.formatRupees(foodSpend30)} spent on food. Hypothesis to watch: weeks where meetings crowd out focus blocks are the weeks convenience spending tends to creep up — confirm it against your own upcoming weeks."
             )
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -244,16 +278,22 @@ fun ReflectionReportDialog(
             ReportSection(
                 title = "Cognitive & Open Thread Retrospective",
                 accent = LumaViolet,
-                body = "You returned to 'Personal OS architecture' 17 times this month. Your prediction calibration indicates slight underconfidence: high-confidence decisions succeed at 88%."
+                body = "You have logged ${uiState.thoughts.size} thoughts" +
+                    (topTag?.let { ", most often tagged “${it.key}” (${it.value})" } ?: "") +
+                    " and resolved ${resolvedDecisions.size} of ${uiState.decisions.size} decisions. Each decision carries the confidence you stated at the time — resolve yours to compare that against what actually happened."
             )
 
             Spacer(modifier = Modifier.height(12.dp))
 
             // Active Chapter Evaluation
             ReportSection(
-                title = "Active Chapter: The Sovereign Builder",
+                title = activeChapter?.let { "Active Chapter: ${it.title}" } ?: "No Active Chapter",
                 accent = LumaMint,
-                body = "Aligned with your chapter intention: 126 hours invested in core technical architecture, maintaining 6 months of financial runway with zero debt expansion."
+                body = if (activeChapter != null) {
+                    "Aligned with your chapter intention: $deepWorkHours hours of deep work logged in the last 30 days across ${periodActivities.size} recorded activities."
+                } else {
+                    "Start a life chapter from the Mirror lens to frame future syntheses around a longer arc."
+                }
             )
 
             Spacer(modifier = Modifier.height(22.dp))

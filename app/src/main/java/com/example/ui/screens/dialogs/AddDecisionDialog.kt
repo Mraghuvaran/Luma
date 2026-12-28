@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,11 +68,11 @@ fun AddDecisionDialog(
         confidencePercent: Int
     ) -> Unit
 ) {
-    var decisionText by remember { mutableStateOf("") }
-    var contextText by remember { mutableStateOf("") }
-    var whatIKnow by remember { mutableStateOf("") }
-    var whatIDontKnow by remember { mutableStateOf("") }
-    var expectedOutcome by remember { mutableStateOf("") }
+    var decisionText by rememberSaveable { mutableStateOf("") }
+    var contextText by rememberSaveable { mutableStateOf("") }
+    var whatIKnow by rememberSaveable { mutableStateOf("") }
+    var whatIDontKnow by rememberSaveable { mutableStateOf("") }
+    var expectedOutcome by rememberSaveable { mutableStateOf("") }
     var confidence by remember { mutableFloatStateOf(75f) }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)

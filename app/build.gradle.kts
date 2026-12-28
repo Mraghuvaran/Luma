@@ -42,9 +42,19 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      signingConfig = signingConfigs.getByName("release")
+      // Only sign the release build when the keystore credentials are supplied.
+      // Without them the APK is emitted unsigned so R8 output can still be verified.
+      signingConfig = if (
+        !System.getenv("STORE_PASSWORD").isNullOrBlank() &&
+        !System.getenv("KEY_PASSWORD").isNullOrBlank()
+      ) {
+        signingConfigs.getByName("release")
+      } else {
+        null
+      }
     }
     debug { signingConfig = signingConfigs.getByName("debugConfig") }
   }
@@ -56,11 +66,20 @@ android {
     compose = true
     buildConfig = true
   }
+  sourceSets {
+    // Exported Room schemas travel with the source tree under app/schemas/.
+    getByName("main") { assets.srcDir("$projectDir/schemas") }
+  }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
   }
+}
+
+// Export the Room schema JSON on every compile so migration diffs are reviewable.
+ksp {
+  arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 // Configure the Secrets Gradle Plugin to use .env and .env.example files

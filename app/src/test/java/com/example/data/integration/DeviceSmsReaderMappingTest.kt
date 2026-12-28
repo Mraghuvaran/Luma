@@ -1,14 +1,15 @@
 package com.example.data.integration
 
-import com.example.data.ingestion.SignalIngestionEngine
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Pure-JVM coverage for [DeviceSmsReader] row mapping: parsing, marker
- * construction, and dedupe behaviour without touching Android cursors.
+ * Pure-JVM coverage for [DeviceSmsReader] row mapping: parsing, sender
+ * filtering, marker construction, and provenance without touching Android
+ * cursors.
  */
 class DeviceSmsReaderMappingTest {
 
@@ -17,14 +18,10 @@ class DeviceSmsReaderMappingTest {
     private val address = "VM-HDFCBK"
     private val date = 1_760_000_000_000L
 
-    private fun markerForHdfc(): String = DeviceSmsReader.markerFor(
-        SignalIngestionEngine.parseBankSms(body).item!!.connectedSource,
-        address,
-        date
-    )
+    private fun markerForHdfc(): String = DeviceSmsReader.markerFor(address, date)
 
     @Test
-    fun `maps a real bank sms and embeds the dedupe marker`() {
+    fun `maps a real bank sms with marker in externalId and clean connectedSource`() {
         val scan = DeviceSmsReader.mapRows(listOf(DeviceSmsReader.SmsRow(address, body, date)))
 
         assertEquals(1, scan.parsedCount)
@@ -33,8 +30,38 @@ class DeviceSmsReaderMappingTest {
         val entity = scan.imported.first()
         assertEquals(450.0, entity.amount, 0.01)
         assertEquals(date, entity.timestamp)
-        assertTrue(entity.connectedSource.startsWith("Bank SMS (UPI)"))
-        assertTrue(entity.connectedSource.endsWith("sms:$address:$date"))
+
+        // The dedupe marker lives in externalId…
+        assertEquals(markerForHdfc(), entity.externalId)
+        assertTrue(entity.externalId!!.startsWith("sms:"))
+        assertTrue(entity.externalId!!.endsWith("sms:$address:$date"))
+
+        // …while connectedSource stays the human provenance label.
+        assertEquals("Bank SMS (UPI)", entity.connectedSource)
+        assertFalse(entity.connectedSource.contains("·"))
+        assertFalse(entity.connectedSource.contains(address))
+    }
+
+    @Test
+    fun `personal senders are never imported even with transaction wording`() {
+        val scan = DeviceSmsReader.mapRows(
+            listOf(
+                DeviceSmsReader.SmsRow("+919876543210", "Paid Rs 500 for the cab, will settle later.", date),
+                DeviceSmsReader.SmsRow("Mom", "Rs 500 debited for groceries?", date)
+            )
+        )
+        assertEquals(0, scan.parsedCount)
+        assertTrue(scan.imported.isEmpty())
+    }
+
+    @Test
+    fun `sender filter accepts dlt sender ids and rejects personal senders`() {
+        assertTrue(DeviceSmsReader.isTransactionSender("VM-HDFCBK"))
+        assertTrue(DeviceSmsReader.isTransactionSender("AX-ICICIB"))
+        assertTrue(DeviceSmsReader.isTransactionSender("sm-sbiinb")) // case-insensitive
+        assertFalse(DeviceSmsReader.isTransactionSender("+919876543210"))
+        assertFalse(DeviceSmsReader.isTransactionSender("9876543210"))
+        assertFalse(DeviceSmsReader.isTransactionSender("Mom"))
     }
 
     @Test

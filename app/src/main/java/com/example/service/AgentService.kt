@@ -1,6 +1,7 @@
 package com.example.service
 
 import android.content.Context
+import com.example.BuildConfig
 import com.example.data.local.LumaDao
 import com.example.data.local.LumaDatabase
 import kotlinx.coroutines.Dispatchers
@@ -9,6 +10,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * ADK-compatible Agent Models & Types for Mobile Environment
@@ -60,18 +62,39 @@ interface AgentModel {
     suspend fun generateContent(contents: List<Content>, systemInstruction: Instruction?): Content
 }
 
+/**
+ * Real model adapter: delegates every request to [GeminiService] (multi-turn chat with the
+ * configured API key) instead of echoing the prompt back.
+ */
 class GeminiModel(
     override val name: String = GeminiService.MODEL_FLASH,
     private val apiKey: String? = null
 ) : AgentModel {
-    private val agentEngine = LumaAgentEngine()
+    private val geminiService = GeminiService(apiKey = apiKey ?: BuildConfig.GEMINI_API_KEY)
 
     override suspend fun generateContent(contents: List<Content>, systemInstruction: Instruction?): Content {
-        val userPrompt = contents.lastOrNull { it.role == Role.USER }?.parts?.firstOrNull()?.text ?: ""
-        return Content(
-            role = Role.MODEL,
-            parts = listOf(Part(text = "Processed: $userPrompt"))
-        )
+        val chatMessages = contents.mapNotNull { content ->
+            val text = content.parts.firstOrNull { it.text != null }?.text ?: return@mapNotNull null
+            GeminiChatMessage(
+                role = if (content.role == Role.USER) "user" else "model",
+                text = text,
+                modelUsed = name
+            )
+        }
+        if (chatMessages.none { it.role == "user" }) {
+            return Content(
+                role = Role.MODEL,
+                parts = listOf(Part(text = "I didn't receive a user message to respond to."))
+            )
+        }
+        val reply = geminiService.sendChatMessage(
+            messages = chatMessages,
+            model = name,
+            systemInstruction = systemInstruction?.text
+        ).getOrElse { error ->
+            "I couldn't reach the model right now: ${error.message ?: "unknown error"}"
+        }
+        return Content(role = Role.MODEL, parts = listOf(Part(text = reply)))
     }
 }
 
@@ -98,22 +121,44 @@ class LlmAgent(
 )
 
 /**
- * In-Memory Session Storage
+ * In-Memory Session Storage.
+ *
+ * Backed by a [ConcurrentHashMap] (sessions are appended from Dispatchers.IO) with a simple
+ * size cap: past [MAX_SESSIONS] entries the oldest session — by creation time — is evicted so
+ * the map can never grow without bound. Each session's content list is guarded per session.
  */
 class InMemorySessionService {
-    private val sessions = mutableMapOf<String, MutableList<Content>>()
+    private companion object {
+        const val MAX_SESSIONS = 64
+    }
+
+    private class Session(
+        val contents: MutableList<Content> = mutableListOf(),
+        val createdAt: Long = System.nanoTime()
+    )
+
+    private val sessions = ConcurrentHashMap<String, Session>()
 
     fun getSession(sessionId: String): List<Content> {
-        return sessions[sessionId]?.toList() ?: emptyList()
+        val session = sessions[sessionId] ?: return emptyList()
+        return synchronized(session) { session.contents.toList() }
     }
 
     fun appendContent(sessionId: String, content: Content) {
-        val list = sessions.getOrPut(sessionId) { mutableListOf() }
-        list.add(content)
+        val session = sessions.computeIfAbsent(sessionId) { Session() }
+        synchronized(session) { session.contents.add(content) }
+        evictOverflow()
     }
 
     fun clearSession(sessionId: String) {
         sessions.remove(sessionId)
+    }
+
+    private fun evictOverflow() {
+        while (sessions.size > MAX_SESSIONS) {
+            val oldest = sessions.values.minByOrNull { it.createdAt } ?: break
+            sessions.entries.removeIf { it.value === oldest }
+        }
     }
 }
 

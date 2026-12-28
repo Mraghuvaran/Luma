@@ -3,7 +3,6 @@ package com.example.service
 import android.content.Context
 import android.media.MediaRecorder
 import android.os.Build
-import android.util.Base64
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -85,7 +84,9 @@ class AudioRecorderHelper(private val context: Context) {
     }
 
     /**
-     * Stops recording and returns the raw audio bytes and base64 string.
+     * Stops recording and returns the raw audio bytes read from the temporary cache file.
+     * The cached m4a is always deleted afterwards (on success and on failure alike) so
+     * recordings never linger in the app cache.
      */
     fun stopRecording(): AudioRecordingResult? {
         if (!isRecording) return null
@@ -108,20 +109,26 @@ class AudioRecorderHelper(private val context: Context) {
         }
 
         val file = currentAudioFile ?: return null
-        if (!file.exists() || file.length() == 0L) {
-            return null
+        currentAudioFile = null
+        return try {
+            if (!file.exists() || file.length() == 0L) {
+                null
+            } else {
+                val bytes = file.readBytes()
+                AudioRecordingResult(
+                    file = file,
+                    bytes = bytes,
+                    mimeType = "audio/mp4",
+                    durationMs = 0L // Approximate or calculated by player
+                )
+            }
+        } finally {
+            try {
+                file.delete()
+            } catch (e: Exception) {
+                Log.w("AudioRecorderHelper", "Could not delete cached recording: ${e.message}")
+            }
         }
-
-        val bytes = file.readBytes()
-        val base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-
-        return AudioRecordingResult(
-            file = file,
-            bytes = bytes,
-            base64 = base64,
-            mimeType = "audio/mp4",
-            durationMs = 0L // Approximate or calculated by player
-        )
     }
 
     fun release() {
@@ -139,13 +146,24 @@ class AudioRecorderHelper(private val context: Context) {
         }
         mediaRecorder = null
         isRecording = false
+        currentAudioFile?.let { file ->
+            try {
+                file.delete()
+            } catch (e: Exception) {
+                // Ignore: cache cleanup is best-effort
+            }
+        }
+        currentAudioFile = null
     }
 }
 
+/**
+ * In-memory result of one recording. [file] pointed at the temporary cache file, which is
+ * deleted before this result is returned — only [bytes] remain usable.
+ */
 data class AudioRecordingResult(
     val file: File,
     val bytes: ByteArray,
-    val base64: String,
     val mimeType: String = "audio/mp4",
     val durationMs: Long = 0L
 )

@@ -7,6 +7,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
+import androidx.room.Upsert
 import com.example.data.model.ConnectedSourceEntity
 import com.example.data.model.DailyPatternEntity
 import com.example.data.model.DecisionEntity
@@ -34,14 +35,28 @@ interface LumaDao {
     @Query("SELECT * FROM expenses WHERE category = :category ORDER BY timestamp DESC")
     fun getExpensesByCategory(category: String): Flow<List<ExpenseEntity>>
 
-    @Query("SELECT * FROM expenses WHERE contextNote LIKE '%' || :query || '%' OR category LIKE '%' || :query || '%' ORDER BY timestamp DESC")
-    fun searchExpenses(query: String): Flow<List<ExpenseEntity>>
+    /**
+     * Public search entry point: escapes SQL LIKE wildcards (% _ \) in [query]
+     * so user input is matched literally, then delegates to [searchExpensesRaw].
+     */
+    fun searchExpenses(query: String): Flow<List<ExpenseEntity>> =
+        searchExpensesRaw(escapeLikePattern(query))
 
-    @Query("SELECT COALESCE(SUM(amount), 0.0) FROM expenses")
-    fun getTotalSpend(): Flow<Double>
+    @Query("SELECT * FROM expenses WHERE contextNote LIKE '%' || :escapedQuery || '%' ESCAPE '\\' OR category LIKE '%' || :escapedQuery || '%' ESCAPE '\\' ORDER BY timestamp DESC")
+    fun searchExpensesRaw(escapedQuery: String): Flow<List<ExpenseEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertExpense(expense: ExpenseEntity): Long
+
+    /**
+     * Conflict-safe import insert: returns -1 when a row with the same
+     * externalId already exists (unique index), keeping the existing row.
+     */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertExpenseIfNew(expense: ExpenseEntity): Long
+
+    @Query("SELECT EXISTS(SELECT 1 FROM expenses WHERE externalId = :externalId)")
+    suspend fun existsExpenseByExternalId(externalId: String): Boolean
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAllExpenses(expenses: List<ExpenseEntity>)
@@ -68,6 +83,16 @@ interface LumaDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertActivity(activity: TimeActivityEntity): Long
 
+    /**
+     * Conflict-safe import insert: returns -1 when a row with the same
+     * externalId already exists (unique index), keeping the existing row.
+     */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertActivityIfNew(activity: TimeActivityEntity): Long
+
+    @Query("SELECT EXISTS(SELECT 1 FROM time_activities WHERE externalId = :externalId)")
+    suspend fun existsActivityByExternalId(externalId: String): Boolean
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAllActivities(activities: List<TimeActivityEntity>)
 
@@ -81,8 +106,12 @@ interface LumaDao {
     @Query("SELECT * FROM thoughts WHERE timestamp >= :sinceTimestamp ORDER BY timestamp DESC")
     fun getThoughtsSince(sinceTimestamp: Long): Flow<List<ThoughtEntity>>
 
-    @Query("SELECT * FROM thoughts WHERE content LIKE '%' || :query || '%' OR tags LIKE '%' || :query || '%' ORDER BY timestamp DESC")
-    fun searchThoughts(query: String): Flow<List<ThoughtEntity>>
+    /** See [searchExpenses] — escapes LIKE wildcards before matching. */
+    fun searchThoughts(query: String): Flow<List<ThoughtEntity>> =
+        searchThoughtsRaw(escapeLikePattern(query))
+
+    @Query("SELECT * FROM thoughts WHERE content LIKE '%' || :escapedQuery || '%' ESCAPE '\\' OR tags LIKE '%' || :escapedQuery || '%' ESCAPE '\\' ORDER BY timestamp DESC")
+    fun searchThoughtsRaw(escapedQuery: String): Flow<List<ThoughtEntity>>
 
     @Query("SELECT * FROM thoughts WHERE thoughtType = :type ORDER BY timestamp DESC")
     fun getThoughtsByType(type: String): Flow<List<ThoughtEntity>>
@@ -160,10 +189,12 @@ interface LumaDao {
     @Query("SELECT * FROM daily_patterns WHERE dateKey = :dateKey LIMIT 1")
     suspend fun getDailyPatternByDate(dateKey: String): DailyPatternEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // @Upsert instead of REPLACE: dateKey is unique, so REPLACE deleted and
+    // re-inserted the row (churn) on every daily refresh. Upsert updates in place.
+    @Upsert
     suspend fun insertDailyPattern(pattern: DailyPatternEntity): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insertAllDailyPatterns(patterns: List<DailyPatternEntity>)
 
     // === CONNECTED SOURCES ===
@@ -175,6 +206,9 @@ interface LumaDao {
 
     @Update
     suspend fun updateSource(source: ConnectedSourceEntity)
+
+    @Query("DELETE FROM connected_sources")
+    suspend fun clearAllSources()
 
     @Query("SELECT * FROM expenses WHERE id = :id LIMIT 1")
     suspend fun getExpenseById(id: Long): ExpenseEntity?
@@ -235,6 +269,18 @@ interface LumaDao {
     suspend fun updateThought(thought: ThoughtEntity)
 
     // === CLEAR DATA / CLEAN APP ===
+    /**
+     * Deletes imported rows whose externalId starts with [prefix] — e.g.
+     * "Calendar:" for calendar rows or "sms:" for imported bank-SMS rows.
+     * Manual rows keep a NULL externalId and are never matched.
+     */
+    @Query("DELETE FROM expenses WHERE externalId LIKE :prefix || '%'")
+    suspend fun deleteExpensesByExternalIdPrefix(prefix: String): Int
+
+    /** See [deleteExpensesByExternalIdPrefix] — same contract for activities. */
+    @Query("DELETE FROM time_activities WHERE externalId LIKE :prefix || '%'")
+    suspend fun deleteTimeActivitiesByExternalIdPrefix(prefix: String): Int
+
     @Query("DELETE FROM expenses")
     suspend fun clearAllExpenses()
 
@@ -271,3 +317,14 @@ interface LumaDao {
         clearAllChapters()
     }
 }
+
+/**
+ * Escapes the SQL LIKE wildcards `\`, `%` and `_` so user-entered search text
+ * is matched literally. The backslash must be escaped first. Pair with the
+ * `ESCAPE '\'` clause used in [LumaDao.searchExpensesRaw] / [LumaDao.searchThoughtsRaw].
+ */
+internal fun escapeLikePattern(input: String): String =
+    input
+        .replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")

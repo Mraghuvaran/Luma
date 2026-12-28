@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +49,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.components.LumaButton
+import com.example.ui.util.LumaFormatUtils
+import com.example.data.model.ExpenseCategories
 import com.example.ui.theme.LumaAmber
 import com.example.ui.theme.LumaBorderGlowing
 import com.example.ui.theme.LumaBorderSubtle
@@ -76,14 +79,12 @@ fun SignatureAddExpenseDialog(
     onDismiss: () -> Unit,
     onSaveExpense: (amount: Double, category: String, contextNote: String, isIncome: Boolean) -> Unit
 ) {
-    var amountInput by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf("Food") }
-    var contextNote by remember { mutableStateOf("") }
+    var amountInput by rememberSaveable { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf(ExpenseCategories.standard.first()) }
+    var contextNote by rememberSaveable { mutableStateOf("") }
     var isIncome by remember { mutableStateOf(false) }
 
-    val categories = listOf(
-        "Food", "Travel", "Shopping", "Work", "Health", "Entertainment", "Learning", "Utilities"
-    )
+    val categories = if (isIncome) listOf(ExpenseCategories.income) else ExpenseCategories.standard
 
     val quickAmounts = listOf(150, 420, 650, 1200, 2500)
 
@@ -139,7 +140,15 @@ fun SignatureAddExpenseDialog(
                             .clip(RoundedCornerShape(10.dp))
                             .background(LumaSurface)
                             .border(1.dp, LumaBorderSubtle, RoundedCornerShape(10.dp))
-                            .clickable { isIncome = !isIncome }
+                            .clickable {
+                                val turningIncomeOn = !isIncome
+                                isIncome = turningIncomeOn
+                                selectedCategory = if (turningIncomeOn) {
+                                    ExpenseCategories.income
+                                } else {
+                                    ExpenseCategories.standard.first()
+                                }
+                            }
                             .padding(horizontal = 8.dp, vertical = 6.dp)
                     ) {
                         Text(
@@ -321,7 +330,7 @@ fun SignatureAddExpenseDialog(
             val canSave = parsedAmount > 0
 
             LumaButton(
-                text = if (canSave) "Save ₹${parsedAmount.toInt()}" else "Enter Amount",
+                text = if (canSave) "Save ${LumaFormatUtils.formatRupees(parsedAmount)}" else "Enter Amount",
                 onClick = {
                     if (canSave) {
                         onSaveExpense(parsedAmount, selectedCategory, contextNote, isIncome)

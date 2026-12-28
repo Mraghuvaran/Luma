@@ -262,7 +262,7 @@ fun MindScreen(
                         Spacer(modifier = Modifier.height(8.dp))
 
                         Text(
-                            text = "You have returned to 'Personal OS & Context Layers' 4 times in the past 14 days. These thoughts peak on Sunday evenings.",
+                            text = "Themes cluster around the tags you attach to your thoughts — tag consistently and the recurring threads become visible here.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = LumaTextSecondary,
                             lineHeight = 20.sp

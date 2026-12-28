@@ -347,17 +347,19 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `gemini service transcribes audio into thoughts and expense notes`() = runBlocking {
+  fun `gemini service fails transcription honestly instead of fabricating text`() = runBlocking {
     val service = GeminiService()
 
-    // Test transcription with dummy audio data
+    // Garbage audio must produce an honest failure — the fabricated sample
+    // transcriptions ("Verified Audio Stream") were removed in the honesty
+    // pass, and this assertion must never depend on them again.
     val dummyAudio = "dummy audio".toByteArray()
     val transcription = service.transcribeAudio(
       audioBytes = dummyAudio,
       mimeType = "audio/mp4"
     )
     assertNotNull(transcription.text)
-    assert(transcription.text.isNotBlank())
+    assert(!transcription.isSuccess && transcription.text.isBlank() && !transcription.errorMessage.isNullOrBlank())
   }
 
   @Test
@@ -565,7 +567,9 @@ class ExampleRobolectricTest {
     val foodExpenses = dao.getExpensesByCategory("Food").first()
     assertEquals(2, foodExpenses.size)
 
-    val total = dao.getTotalSpend().first()
+    // getTotalSpend() was removed from the DAO (dead code that summed income
+    // + expense despite its name); totals are computed from the flow instead.
+    val total = dao.getAllExpenses().first().sumOf { it.amount }
     assertEquals(150.0, total, 0.01)
   }
 

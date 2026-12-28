@@ -13,7 +13,10 @@ import androidx.room.PrimaryKey
     tableName = "expenses",
     indices = [
         Index(value = ["timestamp"]),
-        Index(value = ["category"])
+        Index(value = ["category"]),
+        // Dedupe key for rows imported from the same external event (SMS/UPI/Calendar).
+        // Nullable + unique: SQLite allows many NULLs, so manual rows are unaffected.
+        Index(value = ["externalId"], unique = true)
     ]
 )
 data class ExpenseEntity(
@@ -24,14 +27,18 @@ data class ExpenseEntity(
     val timestamp: Long = System.currentTimeMillis(),
     val isIncome: Boolean = false,
     val connectedSource: String = "Manual", // Manual, Bank SMS, UPI, Card
-    val location: String = ""
+    val location: String = "",
+    // Stable identifier of the upstream record this row was imported from.
+    val externalId: String? = null
 )
 
 @Entity(
     tableName = "time_activities",
     indices = [
         Index(value = ["timestamp"]),
-        Index(value = ["activityType"])
+        Index(value = ["activityType"]),
+        // See ExpenseEntity.externalId — dedupe key for imported calendar events.
+        Index(value = ["externalId"], unique = true)
     ]
 )
 data class TimeActivityEntity(
@@ -41,7 +48,9 @@ data class TimeActivityEntity(
     val durationMinutes: Int,
     val timestamp: Long = System.currentTimeMillis(),
     val connectedSource: String = "Google Calendar", // Google Calendar, Slack, Teams, Manual
-    val energyLevel: String = "Neutral" // Low, Neutral, High
+    val energyLevel: String = "Neutral", // Low, Neutral, High
+    // Stable identifier of the upstream record this row was imported from.
+    val externalId: String? = null
 )
 
 @Entity(
@@ -71,7 +80,13 @@ data class GoalEntity(
     val isCompleted: Boolean = false
 )
 
-@Entity(tableName = "decisions")
+@Entity(
+    tableName = "decisions",
+    indices = [
+        // Time-range queries on the decision feed scan by timestamp.
+        Index(value = ["timestamp"])
+    ]
+)
 data class DecisionEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val decisionText: String,

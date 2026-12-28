@@ -1,5 +1,7 @@
 package com.example.ui.theme
 
+import android.content.Context
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -8,6 +10,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.windowsizeclass.WindowSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -15,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -102,6 +106,28 @@ class RisoThemeController(
 
 val LocalRisoTheme = compositionLocalOf { RisoThemeController() }
 
+// ---------------------------------------------------------------------------
+// Theme mode persistence: the first launch follows the system dark setting,
+// and every subsequent toggle is written here so it survives process death.
+// ---------------------------------------------------------------------------
+private const val THEME_PREFS_FILE = "luma_theme_prefs"
+private const val KEY_THEME_MODE = "theme_mode"
+
+@Composable
+private fun rememberDefaultRisoThemeController(): RisoThemeController {
+    val context = LocalContext.current
+    val systemDark = isSystemInDarkTheme()
+    return remember {
+        val prefs = context.getSharedPreferences(THEME_PREFS_FILE, Context.MODE_PRIVATE)
+        val initialMode = when (prefs.getString(KEY_THEME_MODE, null)) {
+            "dark" -> ThemeMode.DARK
+            "light" -> ThemeMode.LIGHT
+            else -> if (systemDark) ThemeMode.DARK else ThemeMode.LIGHT
+        }
+        RisoThemeController(initialThemeMode = initialMode).apply { setTheme(initialMode) }
+    }
+}
+
 private fun createRisoColorScheme(controller: RisoThemeController) = if (controller.isDark) {
     darkColorScheme(
         primary = controller.secondaryAccent,
@@ -147,14 +173,24 @@ private fun createRisoColorScheme(controller: RisoThemeController) = if (control
 @Composable
 fun LumaTheme(
     windowSizeClass: WindowSizeClass? = null,
-    controller: RisoThemeController = remember { RisoThemeController() },
+    controller: RisoThemeController = rememberDefaultRisoThemeController(),
     content: @Composable () -> Unit
 ) {
+    val context = LocalContext.current
+    // Persist the observed mode so the user's toggle survives process death.
+    LaunchedEffect(controller.themeMode) {
+        context.getSharedPreferences(THEME_PREFS_FILE, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_THEME_MODE, if (controller.isDark) "dark" else "light")
+            .apply()
+    }
+
     val adaptiveScale = rememberLumaAdaptiveScale(windowSizeClass = windowSizeClass)
     val colorScheme = remember(
         controller.paperColor,
         controller.cardColor,
         controller.inkColor,
+        controller.inkSoftColor,
         controller.primaryAccent,
         controller.secondaryAccent,
         controller.tertiaryAccent
@@ -173,14 +209,4 @@ fun LumaTheme(
             content = content
         )
     }
-}
-
-// Keep MyApplicationTheme alias so preview or existing references don't break
-@Composable
-fun MyApplicationTheme(
-    darkTheme: Boolean = false,
-    dynamicColor: Boolean = false,
-    content: @Composable () -> Unit
-) {
-    LumaTheme(content = content)
 }

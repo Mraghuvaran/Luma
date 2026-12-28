@@ -113,7 +113,8 @@ val LumaTextSecondary: Color
 val LumaTextMuted: Color
     @Composable
     @ReadOnlyComposable
-    get() = if (LocalRisoTheme.current.isDark) Color(0xFFA8A296) else Color(0xFF8E877B)
+    // Light: #6E6759 clears 4.5:1 on paper #F5F1E8 (old #8E877B was 3.16:1).
+    get() = if (LocalRisoTheme.current.isDark) Color(0xFFA8A296) else Color(0xFF6E6759)
 
 val LumaChampagne: Color
     @Composable

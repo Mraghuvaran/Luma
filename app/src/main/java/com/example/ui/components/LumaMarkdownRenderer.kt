@@ -28,10 +28,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -70,7 +72,7 @@ fun LumaMarkdownRenderer(
     accentColor: Color = LumaCyan
 ) {
     val context = LocalContext.current
-    val parsedBlocks = parseMarkdownBlocks(markdown)
+    val parsedBlocks = remember(markdown) { parseMarkdownBlocks(markdown) }
     val textMutedColor = LumaTextMuted
     val textSecondaryColor = LumaTextSecondary
     val borderSubtleColor = LumaBorderSubtle
@@ -90,8 +92,11 @@ fun LumaMarkdownRenderer(
                         else -> Quad(EditorialSansFontFamily, 12.5.sp, textColor, 2.dp)
                     }
                     if (topSpace > 0.dp) Spacer(modifier = Modifier.height(topSpace))
+                    val headingText = remember(block.text, accentColor, textColor) {
+                        parseInlineFormatting(block.text, accentColor, textColor)
+                    }
                     Text(
-                        text = parseInlineFormatting(block.text, accentColor, textColor),
+                        text = headingText,
                         style = TextStyle(
                             fontFamily = fontFamily,
                             fontSize = fontSize,
@@ -102,8 +107,11 @@ fun LumaMarkdownRenderer(
                 }
 
                 is MarkdownBlock.Paragraph -> {
+                    val paragraphText = remember(block.text, accentColor, textColor) {
+                        parseInlineFormatting(block.text, accentColor, textColor)
+                    }
                     Text(
-                        text = parseInlineFormatting(block.text, accentColor, textColor),
+                        text = paragraphText,
                         style = TextStyle(
                             fontFamily = EditorialSansFontFamily,
                             fontSize = 13.sp,
@@ -127,8 +135,11 @@ fun LumaMarkdownRenderer(
                                 .clip(CircleShape)
                                 .background(accentColor)
                         )
+                        val bulletText = remember(block.text, accentColor, textColor) {
+                            parseInlineFormatting(block.text, accentColor, textColor)
+                        }
                         Text(
-                            text = parseInlineFormatting(block.text, accentColor, textColor),
+                            text = bulletText,
                             style = TextStyle(
                                 fontFamily = EditorialSansFontFamily,
                                 fontSize = 13.sp,
@@ -157,8 +168,11 @@ fun LumaMarkdownRenderer(
                             ),
                             modifier = Modifier.width(22.dp)
                         )
+                        val numberedText = remember(block.text, accentColor, textColor) {
+                            parseInlineFormatting(block.text, accentColor, textColor)
+                        }
                         Text(
-                            text = parseInlineFormatting(block.text, accentColor, textColor),
+                            text = numberedText,
                             style = TextStyle(
                                 fontFamily = EditorialSansFontFamily,
                                 fontSize = 13.sp,
@@ -202,7 +216,7 @@ fun LumaMarkdownRenderer(
                                     clipboard.setPrimaryClip(ClipData.newPlainText("Code", block.code))
                                     Toast.makeText(context, "Code copied to clipboard", Toast.LENGTH_SHORT).show()
                                 },
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(44.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.ContentCopy,
@@ -214,6 +228,7 @@ fun LumaMarkdownRenderer(
                         }
 
                         // Code contents
+                        val codeText = codeTextColor(codeBackgroundColor, accentColor)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -226,7 +241,7 @@ fun LumaMarkdownRenderer(
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 11.5.sp,
                                     lineHeight = 16.sp,
-                                    color = LumaCyan
+                                    color = codeText
                                 )
                             )
                         }
@@ -256,8 +271,11 @@ fun LumaMarkdownRenderer(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
+                        val quoteText = remember(block.text, accentColor, textSecondaryColor, codeBackgroundColor, textMutedColor) {
+                            parseInlineFormatting(block.text, accentColor, textSecondaryColor, codeBackgroundColor, textMutedColor)
+                        }
                         Text(
-                            text = parseInlineFormatting(block.text, accentColor, textSecondaryColor, codeBackgroundColor, textMutedColor),
+                            text = quoteText,
                             style = TextStyle(
                                 fontFamily = EditorialSansFontFamily,
                                 fontSize = 12.sp,
@@ -333,6 +351,19 @@ fun LumaMarkdownRenderer(
 
 private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
+// Compiled once at load: these run for every line of every parse pass.
+private val BulletLineRegex = Regex("""^(\s*)([*+\-•])\s+(.*)$""")
+private val NumberedLineRegex = Regex("""^(\s*)(\d+)[\.\)]\s+(.*)$""")
+private val NumberedBreakRegex = Regex("""^\d+\.\s""")
+
+/**
+ * Code text needs a lightened accent on dark chips so it clears 4.5:1
+ * (plain LumaCyan on #1E1D19 is only ~3.3:1); on light chips the full
+ * accent already passes.
+ */
+private fun codeTextColor(background: Color, accent: Color): Color =
+    if (background.luminance() < 0.4f) Color(0xFF8FB0FF) else accent
+
 private sealed class MarkdownBlock {
     data class Heading(val level: Int, val text: String) : MarkdownBlock()
     data class Paragraph(val text: String) : MarkdownBlock()
@@ -407,8 +438,7 @@ private fun parseMarkdownBlocks(markdown: String): List<MarkdownBlock> {
         }
 
         // 6. Bullet lists (*, -, +, •)
-        val bulletRegex = Regex("""^(\s*)([*+\-•])\s+(.*)$""")
-        val bulletMatch = bulletRegex.find(line)
+        val bulletMatch = BulletLineRegex.find(line)
         if (bulletMatch != null) {
             val indentSpaces = bulletMatch.groupValues[1].length
             val content = bulletMatch.groupValues[3]
@@ -418,8 +448,7 @@ private fun parseMarkdownBlocks(markdown: String): List<MarkdownBlock> {
         }
 
         // 7. Numbered lists (1. , 2. )
-        val numberedRegex = Regex("""^(\s*)(\d+)[\.\)]\s+(.*)$""")
-        val numberedMatch = numberedRegex.find(line)
+        val numberedMatch = NumberedLineRegex.find(line)
         if (numberedMatch != null) {
             val indentSpaces = numberedMatch.groupValues[1].length
             val num = numberedMatch.groupValues[2]
@@ -443,7 +472,7 @@ private fun parseMarkdownBlocks(markdown: String): List<MarkdownBlock> {
                     nextLine.startsWith("|") ||
                     nextLine.startsWith("- ") ||
                     nextLine.startsWith("* ") ||
-                    Regex("""^\d+\.\s""").containsMatchIn(nextLine)
+                    NumberedBreakRegex.containsMatchIn(nextLine)
                 ) {
                     break
                 }
@@ -470,6 +499,7 @@ private fun parseInlineFormatting(
     codeBgColor: Color = Color(0xFF1E1D19),
     mutedColor: Color = Color(0xFFA8A296)
 ): AnnotatedString {
+    val inlineCodeColor = codeTextColor(codeBgColor, accentColor)
     return buildAnnotatedString {
         var cursor = 0
         val length = text.length
@@ -484,7 +514,7 @@ private fun parseInlineFormatting(
                         SpanStyle(
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.SemiBold,
-                            color = accentColor,
+                            color = inlineCodeColor,
                             background = codeBgColor
                         )
                     )

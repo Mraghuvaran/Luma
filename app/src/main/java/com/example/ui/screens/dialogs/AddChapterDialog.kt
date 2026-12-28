@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,8 +68,8 @@ fun AddChapterDialog(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var title by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
+    var title by rememberSaveable { mutableStateOf("") }
+    var description by rememberSaveable { mutableStateOf("") }
     var selectedTone by remember { mutableStateOf("Cyan") }
 
     val tones = listOf("Cyan", "Violet", "Mint", "Amber", "Coral")
@@ -117,7 +118,7 @@ fun AddChapterDialog(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "PHASE 7 — LIFE CHAPTERS",
+                            text = "LIFE CHAPTERS",
                             style = MaterialTheme.typography.labelSmall,
                             color = LumaMint,
                             fontWeight = FontWeight.Bold,

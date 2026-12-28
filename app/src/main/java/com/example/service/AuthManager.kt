@@ -1,6 +1,7 @@
 package com.example.service
 
 import android.content.Context
+import android.util.Base64
 import android.util.Log
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -20,6 +21,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import java.security.MessageDigest
+import java.security.SecureRandom
 
 /**
  * Sovereign User Profile representing either an authenticated cloud session
@@ -43,12 +46,31 @@ sealed interface AuthUiState {
 /**
  * Sovereign Auth Manager
  * Bridges Firebase Authentication and Android Credential Manager for secure,
- * privacy-first user sign-in and local-vault failover.
+ * privacy-first user sign-in.
+ *
+ * When Firebase is not configured (the default build ships without
+ * google-services.json) this runs in honest local mode: accounts are real
+ * PBKDF2 password verifiers stored on device, wrong passwords and duplicate
+ * sign-ups are rejected, and no cloud session is ever fabricated.
+ *
+ * @param pbkdf2Iterations PBKDF2 work factor for local account verifiers,
+ *   overridable for tests. Defaults to the shared [LUMA_PBKDF2_ITERATIONS].
  */
-class AuthManager(private val context: Context) {
+class AuthManager @JvmOverloads constructor(
+    private val context: Context,
+    private val pbkdf2Iterations: Int = LUMA_PBKDF2_ITERATIONS
+) {
 
     private val tag = "LumaAuthManager"
     private val scope = CoroutineScope(Dispatchers.Main)
+
+    companion object {
+        // Local account material keyed by lowercased email in the shared
+        // security prefs file; separate random salt per account.
+        private const val KEY_LOCAL_HASH_PREFIX = "luma_local_auth_v1_"
+        private const val KEY_LOCAL_SALT_PREFIX = "luma_local_auth_salt_v1_"
+        private const val KEY_LOCAL_UID_PREFIX = "luma_local_auth_uid_v1_"
+    }
 
     private val firebaseAuth: FirebaseAuth? = try {
         if (FirebaseApp.getApps(context).isEmpty()) {
@@ -65,6 +87,19 @@ class AuthManager(private val context: Context) {
 
     private val _authUiState = MutableStateFlow<AuthUiState>(AuthUiState.Idle)
     val authUiState: StateFlow<AuthUiState> = _authUiState.asStateFlow()
+
+    /**
+     * True only when Firebase Authentication is actually configured. The
+     * default build has no google-services.json, so this is false and the UI
+     * should label the mode honestly, e.g. "Local vault — cloud sign-in not
+     * configured".
+     */
+    val isCloudAuthAvailable: Boolean
+        get() = firebaseAuth != null
+
+    private val localPrefs by lazy {
+        context.getSharedPreferences(LUMA_SECURITY_PREFS_FILE, Context.MODE_PRIVATE)
+    }
 
     init {
         // Observe existing session or initialize local vault
@@ -178,11 +213,36 @@ class AuthManager(private val context: Context) {
         _authUiState.value = AuthUiState.Loading
 
         if (firebaseAuth == null) {
-            // Local fallback
+            // Honest local mode: verify against the stored PBKDF2 verifier.
+            val normalizedEmail = email.trim().lowercase()
+            val storedHash = localPrefs.getString(KEY_LOCAL_HASH_PREFIX + normalizedEmail, null)
+            val storedSalt = localPrefs.getString(KEY_LOCAL_SALT_PREFIX + normalizedEmail, null)
+            if (storedHash == null || storedSalt == null) {
+                val err = "No local account found for that email. Create the account first."
+                _authUiState.value = AuthUiState.Error(err)
+                onResult(Result.failure(IllegalStateException(err)))
+                return
+            }
+            val matches = try {
+                val salt = Base64.decode(storedSalt, Base64.NO_WRAP)
+                val expected = Base64.decode(storedHash, Base64.NO_WRAP)
+                val actual = derivePbkdf2Key(pass, salt, pbkdf2Iterations)
+                actual != null && MessageDigest.isEqual(actual, expected)
+            } catch (e: Exception) {
+                false
+            }
+            if (!matches) {
+                val err = "Password doesn't match."
+                _authUiState.value = AuthUiState.Error(err)
+                onResult(Result.failure(IllegalStateException(err)))
+                return
+            }
+            val uid = localPrefs.getString(KEY_LOCAL_UID_PREFIX + normalizedEmail, null)
+                ?: "local_${normalizedEmail.hashCode()}"
             val localUser = LumaUser(
-                uid = "local_${email.hashCode()}",
-                email = email,
-                displayName = email.substringBefore('@'),
+                uid = uid,
+                email = email.trim(),
+                displayName = email.trim().substringBefore('@'),
                 isAnonymous = false,
                 isLocalOnly = true
             )
@@ -223,10 +283,39 @@ class AuthManager(private val context: Context) {
         _authUiState.value = AuthUiState.Loading
 
         if (firebaseAuth == null) {
+            // Honest local mode: create a real PBKDF2 password verifier on device.
+            val normalizedEmail = email.trim().lowercase()
+            if (localPrefs.contains(KEY_LOCAL_HASH_PREFIX + normalizedEmail)) {
+                val err = "A local account already exists for that email."
+                _authUiState.value = AuthUiState.Error(err)
+                onResult(Result.failure(IllegalStateException(err)))
+                return
+            }
+            val salt = ByteArray(16)
+            SecureRandom().nextBytes(salt)
+            val hash = derivePbkdf2Key(pass, salt, pbkdf2Iterations)
+            if (hash == null) {
+                val err = "Could not secure the account on this device."
+                _authUiState.value = AuthUiState.Error(err)
+                onResult(Result.failure(IllegalStateException(err)))
+                return
+            }
+            val uid = "local_${normalizedEmail.hashCode()}"
+            localPrefs.edit()
+                .putString(
+                    KEY_LOCAL_HASH_PREFIX + normalizedEmail,
+                    Base64.encodeToString(hash, Base64.NO_WRAP)
+                )
+                .putString(
+                    KEY_LOCAL_SALT_PREFIX + normalizedEmail,
+                    Base64.encodeToString(salt, Base64.NO_WRAP)
+                )
+                .putString(KEY_LOCAL_UID_PREFIX + normalizedEmail, uid)
+                .apply()
             val localUser = LumaUser(
-                uid = "local_${email.hashCode()}",
-                email = email,
-                displayName = email.substringBefore('@'),
+                uid = uid,
+                email = email.trim(),
+                displayName = email.trim().substringBefore('@'),
                 isAnonymous = false,
                 isLocalOnly = true
             )

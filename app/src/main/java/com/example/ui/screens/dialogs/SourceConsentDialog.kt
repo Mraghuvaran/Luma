@@ -1,5 +1,6 @@
 package com.example.ui.screens.dialogs
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -29,13 +30,16 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import com.example.data.model.ConnectedSourceEntity
 import com.example.ui.components.LumaButton
 import com.example.ui.theme.LumaBorderSubtle
@@ -58,7 +62,8 @@ import com.example.ui.theme.LumaTextSecondary
 fun SourceConsentDialog(
     source: ConnectedSourceEntity,
     onDismiss: () -> Unit,
-    onToggleConnection: (ConnectedSourceEntity) -> Unit
+    onToggleConnection: (ConnectedSourceEntity) -> Unit,
+    onDeleteImported: (suspend () -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -83,7 +88,7 @@ fun SourceConsentDialog(
             ) {
                 Column {
                     Text(
-                        text = "CONNECTED SOURCE GOVERNANCE (§35)",
+                        text = "CONNECTED SOURCES",
                         style = MaterialTheme.typography.labelSmall,
                         color = LumaCyan,
                         fontWeight = FontWeight.Bold,
@@ -183,14 +188,14 @@ fun SourceConsentDialog(
 
                 ConsentItem(
                     heading = "WHAT WE STORE",
-                    body = "Aggregated anonymous block durations in your private SQLite Room database on this device only."
+                    body = "Event titles, times, durations, and parsed transactions in your private SQLite database on this device."
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
 
                 ConsentItem(
                     heading = "WHAT LEAVES THE DEVICE",
-                    body = "Nothing. Zero bytes leave your device. Luma operates local-first.",
+                    body = "Reading and parsing happen on this device. One honest exception: when you use the agent chat or pattern analysis, the relevant records are sent to Google's Gemini API for processing. No telemetry, no analytics, nothing else.",
                     highlight = true
                 )
             }
@@ -208,6 +213,29 @@ fun SourceConsentDialog(
                 accentColor = if (source.isConnected) LumaCoral else LumaCyan,
                 modifier = Modifier.fillMaxWidth()
             )
+
+            if (source.isConnected && onDeleteImported != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                val deleteScope = rememberCoroutineScope()
+                val dialogContext = LocalContext.current
+                LumaButton(
+                    text = "Disconnect & delete imported signals",
+                    onClick = {
+                        deleteScope.launch {
+                            onDeleteImported()
+                            Toast.makeText(
+                                dialogContext,
+                                "Imported records removed — nothing was uploaded anywhere",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            onDismiss()
+                        }
+                    },
+                    isPrimary = false,
+                    accentColor = LumaCoral,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
         }
