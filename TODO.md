@@ -39,7 +39,7 @@ Ground rules: **real implementations only** (no stubs/fakes outside test data), 
 - [x] Honesty fixes from device findings: `legacySourceBump` random increments removed (→ `markSourceSynced`, timestamp only); conduit card duplicate note lines removed
 - [ ] Bottom-gap pixel check (code tuned 140→112dp)
 - [ ] Mic permission flow on device
-- [ ] Re-verify on physical RZCX80GX0YL when available (incl. parser "Other"-category + caps-normalization polish)
+- [ ] Re-verify on physical device when available (incl. parser "Other"-category + caps-normalization polish)
 
 ## 5. Multi-agent council (AGENT.md Phase 2) — DONE
 - [x] `AgentCouncil.kt`: Wealth Architect / Cognitive Philosopher / Chronos Engine / Life Biographer, all grounded in real DAO reads (empty domains stated plainly, never invented)

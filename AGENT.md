@@ -174,11 +174,11 @@ Instead of a single monolithic agent, Luma will deploy specialized agent persona
 # Assemble debug APK
 ./gradlew assembleDebug
 
-# Deploy directly to connected target (Samsung Galaxy S24 Ultra)
-adb -s RZCX80GX0YL install -r app/build/outputs/apk/debug/app-debug.apk
+# Deploy directly to connected target device
+adb -s <device-serial> install -r app/build/outputs/apk/debug/app-debug.apk
 
 # Launch Luma
-adb -s RZCX80GX0YL shell am start -n com.aistudio.luma.poskvy/com.example.MainActivity
+adb -s <device-serial> shell am start -n com.aistudio.luma.poskvy/com.example.MainActivity
 ```
 
 ---
