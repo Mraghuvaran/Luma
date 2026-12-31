@@ -33,6 +33,10 @@ cp .env.example .env
 
 See [PRIVACY_POLICY.md](PRIVACY_POLICY.md) for details.
 
+## Support
+
+Luma is free and open-source. If it helps you, optional donations are welcome via UPI: `raghuvaranchowdary1@ybl`
+
 ## License
 
 Licensed under the [Apache License, Version 2.0](LICENSE).
