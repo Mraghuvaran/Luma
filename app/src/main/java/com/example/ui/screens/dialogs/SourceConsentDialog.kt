@@ -156,6 +156,24 @@ fun SourceConsentDialog(
 
             Spacer(modifier = Modifier.height(20.dp))
 
+            val isSms = source.sourceId.contains("sms", ignoreCase = true)
+            val isCalendar = source.sourceId.contains("calendar", ignoreCase = true)
+            val accessCopy = when {
+                isSms -> "Read-only bank transaction alert SMS messages on this device. OTPs and personal chats are ignored and never uploaded."
+                isCalendar -> "Read-only calendar event times, meeting density duration, and high-level categorization. Never event attachments or attendee emails."
+                else -> "Read-only metadata and records you explicitly choose to connect from ${source.displayName}. Nothing beyond this source is read."
+            }
+            val whyCopy = when {
+                isSms -> "To build your Money context layer automatically from debit/credit alerts without manual logging."
+                isCalendar -> "To build your Time context layer and discover cross-domain relationships (e.g. food spending rises on meeting-heavy days)."
+                else -> "To enrich your local context timeline and surface relevant cross-domain patterns."
+            }
+            val storeCopy = when {
+                isSms -> "Parsed expense amounts, merchant names, timestamps, and categories in your private SQLite database on this device."
+                isCalendar -> "Event titles, times, durations, and parsed transactions in your private SQLite database on this device."
+                else -> "Parsed local records from ${source.displayName} in your private SQLite database on this device."
+            }
+
             // The Plain-Language Explanations (§35)
             Column(
                 modifier = Modifier
@@ -167,28 +185,28 @@ fun SourceConsentDialog(
             ) {
                 ConsentItem(
                     heading = "WHAT WE ACCESS",
-                    body = "Read-only calendar event times, meeting density duration, and high-level categorization. Never event attachments or attendee emails."
+                    body = accessCopy
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
 
                 ConsentItem(
                     heading = "WHY WE ACCESS IT",
-                    body = "To build your Time context layer and discover cross-domain relationships (e.g. food spending rises on meeting-heavy days)."
+                    body = whyCopy
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
 
                 ConsentItem(
                     heading = "WHAT WE CALCULATE",
-                    body = "Daily meeting hours, focus block intervals, and temporal correlation coefficients against your local expenses."
+                    body = "Daily patterns, category summaries, and temporal correlations against your local records."
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
 
                 ConsentItem(
                     heading = "WHAT WE STORE",
-                    body = "Event titles, times, durations, and parsed transactions in your private SQLite database on this device."
+                    body = storeCopy
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
