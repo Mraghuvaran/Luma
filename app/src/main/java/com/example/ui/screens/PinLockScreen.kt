@@ -263,6 +263,7 @@ fun PinLockScreen(
 
             Text(
                 text = subtitle,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 style = TextStyle(
                     fontFamily = MaterialTheme.typography.bodySmall.fontFamily,
                     fontSize = 13.sp,
